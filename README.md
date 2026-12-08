@@ -24,6 +24,17 @@ English is the default language. Türkçe can be selected in Settings. [Türkçe
 | **Apps, sound & Bluetooth** | Pinned app launcher, output device and keyboard backlight controls, connect paired Bluetooth devices. |
 | **Settings in the notch** | The panel stretches down to show settings: themes (Blue, Burgundy, Ocean, Violet, Emerald, Amber), panel opacity, animation level, hover or click to open, visible tabs, language and more. |
 
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshot-closed.png" alt="Closed notch: now playing strip, timer, liquid volume HUD and meeting reminder" width="100%">
+</p>
+
+| | |
+|---|---|
+| <img src="assets/screenshot-timer.png" alt="Timer and Pomodoro tab"> | <img src="assets/screenshot-tools.png" alt="Tools tab: quick settings, system stats, color picker"> |
+| <img src="assets/screenshot-shelf.png" alt="File shelf tab"> | <img src="assets/screenshot-settings.png" alt="Settings inside the notch"> |
+
 ### Under the hood
 
 - **SwiftUI + AppKit**, no third-party dependencies, built with Swift Package Manager (Command Line Tools are enough, Xcode is not required).
@@ -87,6 +98,8 @@ Varsayılan dil İngilizcedir; **Türkçe, Ayarlar › Genel › Dil** bölümü
 - **Zamanlayıcı ve Pomodoro:** Panel kapalıyken kalan süre kameranın yanında görünür.
 - **Medya, pano geçmişi, araçlar** (karanlık mod, uyanık tut, masaüstü simgeleri, Odak, isteğe bağlı sistem durumu, renk seçici), **ayna**, **canlı duvar kağıdı**, **uygulamalar, ses ve Bluetooth**.
 - **Ayarlar çentikte:** Panel aşağı doğru uzar; tema, opaklık, animasyon yoğunluğu, açılış şekli, sekmeler ve dil.
+
+**Ekran görüntüleri** yukarıdaki *Screenshots* bölümünde.
 
 **Derleme**
 
