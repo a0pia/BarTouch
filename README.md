@@ -1,0 +1,98 @@
+<p align="center">
+  <img src="assets/promo.png" alt="BarTouch — your MacBook notch, turned into a fluid control center" width="100%">
+</p>
+
+# BarTouch
+
+**BarTouch turns the MacBook notch into a fluid, animated control center.** Hover over the notch (or click it) and a panel flows out of it with your calendar, music, clipboard, files, timers and system controls. When it's closed, the notch still works for you: a liquid volume bar, the song that's playing, a countdown, or a heads-up before your next meeting.
+
+English is the default language. Türkçe can be selected in Settings. [Türkçe açıklama aşağıda ↓](#türkçe)
+
+## Features
+
+| | |
+|---|---|
+| **Liquid volume & brightness HUD** | Change the volume, screen brightness or keyboard light and a GPU-rendered liquid bar flows out of the notch. Two-finger swipe sideways (or use the mouse wheel) over the notch to change the volume, or drag the bar. |
+| **File shelf** | Drag files onto the notch to park them, then drag them out into any window later or send them with AirDrop. |
+| **Calendar** | Month view with event dots, your next events with a *Join* button for Zoom / Meet / Teams links, and a reminder in the notch a few minutes before a meeting. |
+| **Timer & Pomodoro** | Quick timers and Pomodoro cycles; the time left stays visible next to the camera while the panel is closed. |
+| **Media** | Spotify controls with album-art colors, a live “now playing” strip beside the notch. |
+| **Clipboard history** | The last 40 texts, images and files you copied; pin or hide sensitive items. |
+| **Tools** | Dark mode, stay awake, hide desktop icons, Focus (via Shortcuts), on-demand CPU / GPU / memory / network stats, and a screen color picker that copies HEX codes. |
+| **Mirror** | A quick camera check before a call. The camera only runs while the tab is open (hidden by default). |
+| **Live wallpaper** | Play a video as your desktop wallpaper; pauses on battery, in Low Power Mode and when the desktop is covered. |
+| **Apps, sound & Bluetooth** | Pinned app launcher, output device and keyboard backlight controls, connect paired Bluetooth devices. |
+| **Settings in the notch** | The panel stretches down to show settings: themes (Blue, Burgundy, Ocean, Violet, Emerald, Amber), panel opacity, animation level, hover or click to open, visible tabs, language and more. |
+
+### Under the hood
+
+- **SwiftUI + AppKit**, no third-party dependencies, built with Swift Package Manager (Command Line Tools are enough, Xcode is not required).
+- **Metal shaders compiled at runtime** for the liquid drop and volume bar (signed-distance-field metaballs at the display's refresh rate). This way the GPU effects work without Xcode's `metal` compiler.
+- **Liquid Glass** tab selection on macOS 26, `MeshGradient`, `TextRenderer` glyph animations and new SF Symbol effects on macOS 15+, with fallbacks for macOS 14.
+- Respects *Reduce Motion* and Low Power Mode; continuous animations run on Core Animation instead of redrawing SwiftUI views every frame.
+
+## Requirements
+
+- A Mac with macOS 14 Sonoma or later. A notch is optional: without one, BarTouch shows a small notch-shaped panel at the top of the screen.
+- Swift 5.10+ (Xcode Command Line Tools).
+
+## Build & run
+
+```sh
+git clone https://github.com/a0pia/BarTouch.git
+cd BarTouch
+./make-signing-cert.sh   # optional, once: keeps macOS permissions across rebuilds
+./build.sh run           # builds build/BarTouch.app and launches it
+```
+
+BarTouch runs as an agent app with no Dock icon. Quit it with the power button in the panel.
+
+## Permissions
+
+Each permission is requested only when you first use the feature that needs it.
+
+| Feature | Permission |
+|---|---|
+| Spotify controls, Dark mode toggle | Automation (Spotify, System Events) |
+| Calendar | Calendars |
+| Mirror | Camera |
+| Bluetooth tab | Bluetooth |
+
+**Focus toggle:** macOS has no public API to switch Focus. The Focus button runs a shortcut named **`BarTouch Focus`**. Create it once in the Shortcuts app with the *Set Focus* action set to *Toggle*.
+
+## Project layout
+
+```
+Sources/BarTouch/
+  NotchController.swift      panel window, mouse tracking, gestures
+  NotchViewModel.swift       state, tabs, notch notifications
+  Services/                  audio, calendar, clipboard, shelf, timer, settings, stats…
+  Views/                     SwiftUI views, Metal effects (LiquidMetal.swift), flat controls
+Resources/                   Info.plist, app icon
+livewallpaper/               earlier standalone live-wallpaper app (now built into BarTouch)
+```
+
+---
+
+## Türkçe
+
+**BarTouch, MacBook'un çentiğini akıcı animasyonlu bir kontrol merkezine dönüştürür.** Fareyi çentikte bekletin (ya da tıklayın): takviminiz, müziğiniz, panonuz, dosyalarınız, zamanlayıcılarınız ve sistem denetimleriniz çentikten akan bir panelde açılır. Panel kapalıyken de çentik çalışır: sıvı gibi akan ses göstergesi, çalan şarkı, geri sayım ya da toplantıdan önce hatırlatma.
+
+Varsayılan dil İngilizcedir; **Türkçe, Ayarlar › Genel › Dil** bölümünden seçilir (ya da "Sistem" seçilirse macOS dili Türkçeyse Türkçe açılır).
+
+**Öne çıkanlar**
+- **Sıvı ses/parlaklık göstergesi:** GPU'da çizilen sıvı çubuk; çentik üzerinde iki parmakla yana kaydırarak ya da çubuğu sürükleyerek ses ayarı.
+- **Dosya rafı:** Dosyaları çentiğe sürükleyip bırakın, sonra başka pencereye sürükleyin ya da AirDrop ile gönderin.
+- **Takvim:** Aylık görünüm, sıradaki etkinlikler, toplantı bağlantısı için *Katıl* düğmesi ve toplantıdan önce çentikte uyarı.
+- **Zamanlayıcı ve Pomodoro:** Panel kapalıyken kalan süre kameranın yanında görünür.
+- **Medya, pano geçmişi, araçlar** (karanlık mod, uyanık tut, masaüstü simgeleri, Odak, isteğe bağlı sistem durumu, renk seçici), **ayna**, **canlı duvar kağıdı**, **uygulamalar, ses ve Bluetooth**.
+- **Ayarlar çentikte:** Panel aşağı doğru uzar; tema, opaklık, animasyon yoğunluğu, açılış şekli, sekmeler ve dil.
+
+**Derleme**
+
+```sh
+./make-signing-cert.sh   # isteğe bağlı, bir kez: izinlerin her derlemede yeniden sorulmasını önler
+./build.sh run
+```
+
+**Odak düğmesi:** Kısayollar uygulamasında **`BarTouch Focus`** adlı, *Odak'ı Ayarla* eylemi *Aç/Kapat* olan bir kısayol oluşturun.
