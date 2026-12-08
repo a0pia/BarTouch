@@ -15,7 +15,7 @@ struct ShelfTab: View {
                         .contentTransition(.numericText(value: Double(shelf.items.count)))
                     Spacer()
                     if !shelf.items.isEmpty {
-                        headerButton("airdrop", L("Hepsini AirDrop ile gönder", "AirDrop all")) { shelf.airDrop(shelf.items) }
+                        headerButton("square.and.arrow.up", L("Hepsini AirDrop ile gönder", "AirDrop all")) { shelf.airDrop(shelf.items) }
                         headerButton("folder", L("Finder'da göster", "Show in Finder")) { shelf.reveal(shelf.items) }
                         Button(L("Temizle", "Clear")) { withAnimation(.liquid) { shelf.clear() } }
                             .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -27,17 +27,10 @@ struct ShelfTab: View {
                 if shelf.items.isEmpty {
                     dropZone
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(Array(shelf.items.enumerated()), id: \.element.id) { index, item in
-                                ShelfTile(item: item, isNew: shelf.recentlyAdded.contains(item.id))
-                                    .staggeredAppear(min(index, 8), step: 0.03, base: 0.08)
-                                    .transition(.blurPop)
-                            }
-                            addTile
-                        }
-                        .padding(.vertical, 2)
-                        .animation(.liquid, value: shelf.items.map(\.id))
+                    // Sığıyorsa düz satır, sığmıyorsa yatay kaydırma.
+                    ViewThatFits(in: .horizontal) {
+                        tiles
+                        ScrollView(.horizontal, showsIndicators: false) { tiles }
                     }
                 }
             }
@@ -49,6 +42,19 @@ struct ShelfTab: View {
                 .animation(.liquidSnappy, value: isTargeted)
                 .allowsHitTesting(false)
         }
+    }
+
+    private var tiles: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(shelf.items.enumerated()), id: \.element.id) { index, item in
+                ShelfTile(item: item, isNew: shelf.recentlyAdded.contains(item.id))
+                    .staggeredAppear(min(index, 8), step: 0.03, base: 0.08)
+                    .transition(.blurPop)
+            }
+            addTile
+        }
+        .padding(.vertical, 2)
+        .animation(.liquid, value: shelf.items.map(\.id))
     }
 
     private var dropZone: some View {

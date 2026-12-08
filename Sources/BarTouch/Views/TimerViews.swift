@@ -32,11 +32,7 @@ struct TimerTab: View {
                         }
                     }
                     HStack(spacing: 6) {
-                        Stepper(value: $custom.value, in: 1...240) {
-                            Text(L("\(custom.value) dk", "\(custom.value) min"))
-                                .font(.system(size: 11, weight: .medium)).monospacedDigit()
-                        }
-                        .controlSize(.small)
+                        FlatStepper(value: $custom.value, range: 1...240, step: 1) { L("\($0) dk", "\($0) min") }
                         Spacer(minLength: 4)
                         chip(L("Başlat", "Start"), symbol: "play.fill") {
                             withAnimation(.liquid) { timer.start(minutes: Double(custom.value)) }
@@ -57,7 +53,7 @@ struct TimerTab: View {
                         }
                         .font(.system(size: 11))
                         .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(TimerController.Phase.focus.tint.opacity(0.28),
+                        .background(Theme.deep.opacity(0.6),
                                     in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .contentShape(Rectangle())
                     }

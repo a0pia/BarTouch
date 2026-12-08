@@ -38,7 +38,7 @@ final class TimerController: ObservableObject {
         var tint: Color {
             switch self {
             case .countdown: return Theme.glow
-            case .focus: return Color(red: 0.86, green: 0.26, blue: 0.36)
+            case .focus: return Theme.glow
             case .shortBreak, .longBreak: return .green
             }
         }
