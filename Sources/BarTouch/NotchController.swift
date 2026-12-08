@@ -1,0 +1,410 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Çentiğin üstünde duran, kenarlıksız ve şeffaf panel.
+final class NotchPanel: NSPanel {
+    init() {
+        super.init(contentRect: .zero,
+                   styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered,
+                   defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .statusBar + 1
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        isMovable = false
+        acceptsMouseMovedEvents = true
+        ignoresMouseEvents = true
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Paneldeki ilk tıklamanın da doğrudan SwiftUI'ye ulaşmasını sağlar.
+final class NotchHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class NotchController {
+    private let vm = NotchViewModel()
+    private let panel = NotchPanel()
+    private var monitors: [Any] = []
+    private var closeWork: DispatchWorkItem?
+    private var openWork: DispatchWorkItem?
+    private var refreshTimer: Timer?
+    private var refreshTick = 0
+    private var screen: NSScreen?
+    private var spotifySub: AnyCancellable?
+    private var spotifyPoll: Timer?
+    private var subscriptions: Set<AnyCancellable> = []
+    /// İki parmakla aşağı kaydırmada bu hareket boyunca biriken mesafe.
+    private var swipeDistance: CGFloat = 0
+    private var swipeFired = false
+    private enum SwipeAxis { case horizontal, vertical }
+    private var swipeAxis: SwipeAxis?
+
+    /// Açık paneldeki gölge vb. için şeffaf pay.
+    private let padding = CGSize(width: 40, height: 30)
+
+    init() {
+        let root = NotchView(vm: vm,
+                             onOpen: { [weak self] in self?.open() },
+                             onFileDragEnter: { [weak self] in self?.openForDrop() })
+        panel.contentView = NotchHostingView(rootView: root)
+        reposition()
+        panel.orderFrontRegardless()
+        installMonitors()
+
+        ClipboardHistory.shared.onNewItem = { [weak self] item in self?.vm.show(.clip(item)) }
+        vm.requestClose = { [weak self] in self?.close() }
+        startNowPlaying()
+        startLiveFeatures()
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reposition() }
+        }
+    }
+
+    // MARK: - Konumlandırma
+
+    private func reposition() {
+        let s = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        screen = s
+        vm.notchSize = Self.notchSize(of: s)
+
+        let size = CGSize(width: vm.maxOpenSize.width + padding.width,
+                          height: vm.maxOpenSize.height + padding.height)
+        let origin = CGPoint(x: s.frame.midX - size.width / 2, y: s.frame.maxY - size.height)
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+    }
+
+    private static func notchSize(of s: NSScreen) -> CGSize {
+        let top = s.safeAreaInsets.top
+        if top > 0, let left = s.auxiliaryTopLeftArea, let right = s.auxiliaryTopRightArea {
+            return CGSize(width: s.frame.width - left.width - right.width, height: top)
+        }
+        let menuBar = s.frame.maxY - s.visibleFrame.maxY
+        return CGSize(width: 180, height: max(menuBar, 24))
+    }
+
+    /// Farenin "içeride" sayıldığı alan (ekran koordinatlarında).
+    private func activeRect() -> NSRect {
+        guard let s = screen else { return .zero }
+        let size: CGSize
+        if vm.state == .open {
+            // Kenarlarda küçük bir pay: fare hafifçe taşınca geri sayım başlamasın.
+            size = CGSize(width: vm.openSize.width + 24, height: vm.openSize.height + 16)
+        } else {
+            let current = vm.currentSize
+            size = CGSize(width: max(current.width, vm.hoverSize.width), height: max(current.height, vm.hoverSize.height))
+        }
+        // Ekranın en üst pikseli de dahil olsun diye 1 pt yukarı taşır.
+        var rect = NSRect(x: s.frame.midX - size.width / 2,
+                          y: s.frame.maxY - size.height,
+                          width: size.width,
+                          height: size.height + 1)
+        if vm.showsTimerBar {
+            let bar = vm.timerBarSize
+            rect = rect.union(NSRect(x: s.frame.midX + vm.notchSize.width / 2 - bar.width,
+                                     y: s.frame.maxY - bar.height,
+                                     width: bar.width,
+                                     height: bar.height + 1))
+        }
+        if vm.showsLiveActivity {
+            let bar = vm.liveBarSize
+            rect = rect.union(NSRect(x: s.frame.midX - vm.notchSize.width / 2,
+                                     y: s.frame.maxY - bar.height,
+                                     width: bar.width,
+                                     height: bar.height + 1))
+        }
+        return rect
+    }
+
+    // MARK: - Kapalıyken çalan şarkı
+
+    /// Spotify'ın durum bildirimleri şarkı değişimlerini anında getirir; seyrek yoklama ise
+    /// Spotify kapatıldığında (bildirim gelmez) küçük göstergenin kalkmasını sağlar.
+    private func startNowPlaying() {
+        let spotify = SpotifyController.shared
+        spotifySub = spotify.$track
+            .removeDuplicates { $0?.name == $1?.name && $0?.isPlaying == $1?.isPlaying && $0?.artworkURL == $1?.artworkURL }
+            .sink { [weak self] track in self?.vm.nowPlaying = track }
+        spotify.refresh()
+        spotifyPoll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.vm.state != .open else { return }
+                SpotifyController.shared.refresh()
+            }
+        }
+    }
+
+    // MARK: - Seviye göstergesi, zamanlayıcı, takvim, ayarlar
+
+    private func startLiveFeatures() {
+        // Ses / parlaklık / klavye ışığı değişince çentikte sıvı seviye çubuğu.
+        LevelMonitor.shared.onChange = { [weak self] reading in self?.vm.show(.level(reading)) }
+        LevelMonitor.shared.start()
+
+        let timer = TimerController.shared
+        timer.$endsAt.combineLatest(timer.$pausedRemaining)
+            .map { $0 != nil || $1 != nil }
+            .removeDuplicates()
+            .sink { [weak self] active in self?.vm.timerActive = active }
+            .store(in: &subscriptions)
+        timer.onFinish = { [weak self] notice in self?.vm.show(.timer(notice)) }
+
+        let calendar = CalendarService.shared
+        calendar.onAlert = { [weak self] alert in
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            NSSound(named: "Tink")?.play()
+            self?.vm.show(.calendar(alert))
+        }
+        calendar.start()
+
+        // Sekme gizlenince seçili sekme görünür bir sekmeye geçsin.
+        AppSettings.shared.$hiddenTabs
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.vm.ensureVisibleTab() }
+            .store(in: &subscriptions)
+    }
+
+    /// Çentiğe dosya sürüklenince rafı açar.
+    private func openForDrop() {
+        guard !AppSettings.shared.hiddenTabs.contains(NotchViewModel.Tab.shelf.rawValue) else { return }
+        vm.showsSettings = false
+        if vm.state != .open {
+            vm.clearPeek()
+            vm.tab = .shelf
+            open()
+        } else if vm.tab != .shelf {
+            withAnimation(.liquid) { vm.tab = .shelf }
+        }
+    }
+
+    // MARK: - Fare takibi
+
+    private func installMonitors() {
+        let moveMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        let clickMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: moveMask, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleMouseMove() }
+        }) { monitors.append(m) }
+
+        if let m = NSEvent.addLocalMonitorForEvents(matching: moveMask, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleMouseMove() }
+            return event
+        }) { monitors.append(m) }
+
+        // Başka bir uygulamaya tıklanınca paneli kapat.
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: clickMask, handler: { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.vm.state == .open,
+                      !self.activeRect().contains(NSEvent.mouseLocation) else { return }
+                self.close()
+            }
+        }) { monitors.append(m) }
+
+        // Kısayollar: çentiğe çift tıklama ya da üzerindeyken iki parmakla aşağı kaydırma ekran görüntüsü aracını açar.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
+            guard event.clickCount == 2 else { return event }
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.cameraRect().contains(NSEvent.mouseLocation) else { return false }
+                self.openScreenshotTool()
+                return true
+            }
+            return handled ? nil : event
+        }) { monitors.append(m) }
+
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleScroll(event) ?? false } ? nil : event
+        }) { monitors.append(m) }
+
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            MainActor.assumeIsolated { _ = self?.handleScroll(event) }
+        }) { monitors.append(m) }
+    }
+
+    /// Fiziksel çentiğin (kameranın) ekrandaki alanı; açık paneldeki sekme düğmeleri bunun dışında kalır.
+    private func cameraRect() -> NSRect {
+        guard let s = screen else { return .zero }
+        let size = vm.notchSize
+        return NSRect(x: s.frame.midX - size.width / 2, y: s.frame.maxY - size.height,
+                      width: size.width, height: size.height + 1)
+    }
+
+    /// Kapalı çentiğin üzerindeki kaydırmalar; olayı tükettiyse true döner.
+    /// - İki parmakla aşağı: ekran görüntüsü aracı.
+    /// - İki parmakla yana (sağ = artır) ya da fare tekerleği: ses.
+    private func handleScroll(_ event: NSEvent) -> Bool {
+        // Açık paneldeki listeler normal kaydırılsın.
+        guard vm.state != .open, activeRect().contains(NSEvent.mouseLocation) else { return false }
+        let scrollVolume = AppSettings.shared.scrollAdjustsVolume
+
+        // Fare tekerleği: her tık sistem tuşları gibi 1/16 adım.
+        if !event.hasPreciseScrollingDeltas {
+            guard scrollVolume, event.scrollingDeltaY != 0 else { return false }
+            let up = (event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY) > 0
+            LevelMonitor.shared.nudgeVolume(by: up ? 1 / 16 : -1 / 16)
+            return true
+        }
+        // Ataletli devam sayılmaz.
+        guard event.momentumPhase.isEmpty else { return true }
+        if event.phase.contains(.began) {
+            swipeDistance = 0
+            swipeFired = false
+            swipeAxis = nil
+        }
+        // Doğal kaydırma açıksa işaret ters gelir; parmakların gerçek yönüne çevir (aşağı/sağ = pozitif).
+        let dy = event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
+        let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        // İlk belirgin harekete göre eksen kilitlenir; çapraz hareket iki işi birden yapmasın.
+        if swipeAxis == nil, abs(dx) + abs(dy) > 2 {
+            swipeAxis = abs(dx) > abs(dy) ? .horizontal : .vertical
+        }
+        switch swipeAxis {
+        case .horizontal?:
+            if scrollVolume { LevelMonitor.shared.nudgeVolume(by: Float(dx) * 0.004) }
+        case .vertical?:
+            swipeDistance += dy
+            if !swipeFired, swipeDistance > 40 {
+                swipeFired = true
+                openScreenshotTool()
+            }
+        case nil:
+            break
+        }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            swipeDistance = 0
+            swipeAxis = nil
+        }
+        return true
+    }
+
+    private func openScreenshotTool() {
+        close()
+        vm.clearPeek()
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        // ⇧⌘5 ile açılan araç çubuğunun aynısı.
+        let app = URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app")
+        NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    private func handleMouseMove() {
+        let mouse = NSEvent.mouseLocation
+        // Ucuz ön kontrol: kapalıyken fare ekranın üst kısmından uzaktaysa hesap yapma.
+        if vm.state == .closed, let s = screen, mouse.y < s.frame.maxY - 140 {
+            if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
+            return
+        }
+        let inside = activeRect().contains(mouse)
+        // Pencere özelliğini yalnızca değişince yaz (her fare hareketinde pencere sunucusuna gitmesin).
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        if inside, vm.state != .open, let s = screen {
+            // Fare konumu yalnızca damla görünürken kullanılır; küçük oynamalarda yayınlanmaz ki
+            // her fare olayında tüm çentik görünümü yeniden hesaplanmasın.
+            if vm.state == .hovering, vm.opensOnHover, !vm.hasPeek {
+                let x = max(-1, min(1, (mouse.x - s.frame.midX) / (vm.currentSize.width / 2)))
+                if abs(x - vm.hoverX) > 0.02 { vm.hoverX = x }
+            }
+            // Seviye göstergesiyle uğraşırken kapanmasın.
+            if vm.hasLevelPeek { vm.extendPeek() }
+        }
+
+        switch vm.state {
+        case .closed where inside:
+            vm.state = .hovering
+            // "Tıklayınca aç" kipinde çentik yalnızca hafifçe büyür; bekleyince açılmaz.
+            if vm.opensOnHover {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                scheduleOpen()
+            }
+        case .hovering where !inside:
+            cancelOpen()
+            vm.state = .closed
+        case .open:
+            // Ayarlar açıkken fare çıkınca kapanmaz (açılır menüler panelin dışına taşabilir);
+            // dışarı tıklayınca ya da dişliye yeniden basınca kapanır.
+            if inside || vm.showsSettings { cancelClose() } else { scheduleClose() }
+        default:
+            break
+        }
+    }
+
+    // MARK: - Aç / kapat
+
+    private func open() {
+        cancelOpen()
+        cancelClose()
+        if vm.state != .open {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
+        if let tab = vm.peek?.tab, vm.visibleTabs.contains(tab) { vm.tab = tab }
+        vm.ensureVisibleTab()
+        vm.clearPeek()
+        vm.state = .open
+        panel.ignoresMouseEvents = false
+        panel.makeKey()
+
+        vm.refreshVisible()
+        refreshTimer?.invalidate()
+        refreshTick = 0
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.refreshTick += 1
+                self.vm.refreshVisible(tick: self.refreshTick)
+            }
+        }
+        refreshTimer?.tolerance = 0.2
+    }
+
+    private func close() {
+        cancelOpen()
+        cancelClose()
+        vm.state = .closed
+        vm.showsSettings = false
+        panel.ignoresMouseEvents = true
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+    }
+
+    private func scheduleClose() {
+        guard closeWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in self?.close() }
+        closeWork = work
+        vm.isClosingSoon = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + vm.closeDelay, execute: work)
+    }
+
+    private func cancelClose() {
+        closeWork?.cancel()
+        closeWork = nil
+        if vm.isClosingSoon { vm.isClosingSoon = false }
+    }
+
+    /// Fare çentikte `dwellDuration` boyunca kalırsa paneli açar.
+    private func scheduleOpen() {
+        cancelOpen()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.vm.state == .hovering else { return }
+            // Seviye göstergesi açıkken (ör. çubuğu sürüklerken) panel açılmasın; gösterge bitince yeniden dene.
+            if self.vm.hasLevelPeek { self.scheduleOpen(); return }
+            self.open()
+        }
+        openWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + vm.dwellDuration, execute: work)
+    }
+
+    private func cancelOpen() {
+        openWork?.cancel()
+        openWork = nil
+    }
+}

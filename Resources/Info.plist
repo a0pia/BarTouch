@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>BarTouch</string>
+    <key>CFBundleDisplayName</key><string>BarTouch</string>
+    <key>CFBundleIdentifier</key><string>com.a0pia.BarTouch</string>
+    <key>CFBundleExecutable</key><string>BarTouch</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>BarTouch sends commands to Spotify and System Events to control playback and dark mode.</string>
+    <key>NSCameraUsageDescription</key><string>BarTouch shows a camera preview while the Mirror tab is open.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
+    <key>NSCalendarsUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>BarTouch uses Bluetooth to list and connect your paired devices.</string>
+</dict>
+</plist>
