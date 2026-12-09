@@ -95,6 +95,10 @@ final class ClipboardHistory: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        // Uygulama kapanırken bekleyen kayıt kaybolmasın (ör. az önce gizlenen/sabitlenen öğe).
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ClipboardHistory.shared.flushSave() }
+        }
     }
 
     // MARK: - İzleme
@@ -193,6 +197,14 @@ final class ClipboardHistory: ObservableObject {
     }
 
     // MARK: - Kayıt
+
+    /// Bekleyen kaydı hemen ve eşzamanlı yazar.
+    func flushSave() {
+        guard let work = saveWork, !work.isCancelled else { return }
+        work.cancel()
+        saveWork = nil
+        if let data = try? JSONEncoder().encode(items) { try? data.write(to: Self.storeURL, options: .atomic) }
+    }
 
     private var saveWork: DispatchWorkItem?
     private static let saveQueue = DispatchQueue(label: "BarTouch.ClipboardSave", qos: .utility)

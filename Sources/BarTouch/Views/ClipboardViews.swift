@@ -46,10 +46,13 @@ private struct ClipRow: View {
     let item: ClipItem
     let justCopied: Bool
     @StateObject private var hovering = ViewFlag()
+    /// Gizle'ye basıldığında fare zaten satırın üzerindedir; içerik o an açık kalırsa gizleme çalışmıyor
+    /// gibi görünür. Fare satırdan çıkıp yeniden gelene kadar içerik kapalı tutulur.
+    @StateObject private var revealArmed = ViewFlag()
     private var history: ClipboardHistory { .shared }
 
-    /// Gizli öğenin içeriği yalnızca üzerine gelince netleşir.
-    private var hidesContent: Bool { item.isSecret && !hovering.on }
+    /// Gizli öğenin içeriği yalnızca (gizledikten sonra) yeniden üzerine gelince netleşir.
+    private var hidesContent: Bool { item.isSecret && !(hovering.on && revealArmed.on) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -86,7 +89,11 @@ private struct ClipRow: View {
                         .contentShape(Rectangle())
                 }
                 .help(item.isPinned ? L("Sabitlemeyi kaldır", "Unpin") : L("Sabitle", "Pin"))
-                Button { history.toggleSecret(item) } label: {
+                Button {
+                    // Gizlerken içerik hemen kapansın; görmek için fare çıkıp tekrar gelmeli.
+                    if !item.isSecret { revealArmed.on = false }
+                    history.toggleSecret(item)
+                } label: {
                     Image(systemName: item.isSecret ? "eye.slash.fill" : "eye")
                         .foregroundStyle(item.isSecret ? Theme.glow : .secondary)
                         .contentTransition(.symbolEffect(.replace))
@@ -113,14 +120,22 @@ private struct ClipRow: View {
                     .stroke(.yellow.opacity(0.35), lineWidth: 0.8)
             }
         }
-        .scaleEffect(justCopied ? 1.03 : 1)
-        .hoverLift(1.02, highlight: false)
+        // Üzerine gelme tek yerden izlenir (iki ayrı onHover'dan biri yok sayılabiliyordu).
+        .scaleEffect(justCopied ? 1.03 : hovering.on ? 1.02 : 1)
         .animation(.liquidSnappy, value: hidesContent)
         .animation(.liquidSnappy, value: item.isPinned)
-        .onHover { hovering.on = $0 }
+        .animation(.liquidSnappy, value: hovering.on)
+        .onHover { inside in
+            hovering.on = inside
+            if !inside { revealArmed.on = true }
+        }
+        .onAppear { revealArmed.on = true }
         .contextMenu {
             Button(item.isPinned ? L("Sabitlemeyi kaldır", "Unpin") : L("Sabitle", "Pin")) { history.togglePin(item) }
-            Button(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle", "Hide")) { history.toggleSecret(item) }
+            Button(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle", "Hide")) {
+                if !item.isSecret { revealArmed.on = false }
+                history.toggleSecret(item)
+            }
             Divider()
             Button(L("Sil", "Delete")) { history.remove(item) }
         }

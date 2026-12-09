@@ -82,7 +82,7 @@ struct ShelfTab: View {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
             .strokeBorder(.white.opacity(isTargeted ? 0.5 : 0.15), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
             .overlay(Image(systemName: "plus").foregroundStyle(.secondary))
-            .frame(width: 70, height: 96)
+            .frame(width: 76, height: 100)
             .scaleEffect(isTargeted ? 1.06 : 1)
             .animation(.liquidSnappy, value: isTargeted)
             .help(L("Eklemek için dosya sürükleyin", "Drag files here to add"))
@@ -104,9 +104,8 @@ private struct ShelfTile: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Image(nsImage: ImageCache.icon(forPath: item.path))
-                .resizable().aspectRatio(contentMode: .fit)
-                .frame(width: 44, height: 44)
+            ShelfThumbnail(path: item.path)
+                .frame(width: 50, height: 46)
                 .opacity(item.exists ? 1 : 0.35)
             Text(item.name)
                 .font(.system(size: 10)).lineLimit(2).multilineTextAlignment(.center)
@@ -114,7 +113,7 @@ private struct ShelfTile: View {
                 .frame(height: 26, alignment: .top)
         }
         .padding(6)
-        .frame(width: 70, height: 96)
+        .frame(width: 76, height: 100)
         .background(.white.opacity(isNew ? 0.16 : hovering.on ? 0.1 : 0.05),
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .topTrailing) {
@@ -143,5 +142,56 @@ private struct ShelfTile: View {
             Divider()
             Button(L("Raftan kaldır", "Remove from shelf")) { shelf.remove(item) }
         }
+    }
+}
+
+/// Raftaki dosyanın görünümü: Quick Look önizlemesi (yoksa türüne özel simge), köşede dosyayı açan
+/// uygulamanın logosu ve altta uzantı etiketi. Böylece dosyanın ne olduğu bir bakışta anlaşılır.
+private struct ShelfThumbnail: View {
+    let path: String
+    @StateObject private var refresh = ViewFlag()
+
+    private var ext: String { (path as NSString).pathExtension.uppercased() }
+    private var isBundleOrFolder: Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+    }
+
+    var body: some View {
+        // `refresh` önizleme hazır olunca görünümü yeniden çizdirmek için okunur.
+        let _ = refresh.on
+        let preview = isBundleOrFolder ? nil : ImageCache.preview(forPath: path, size: 96) { refresh.on.toggle() }
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let preview {
+                    Image(nsImage: preview).resizable().aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                        .transition(.opacity)
+                } else {
+                    Image(nsImage: ImageCache.icon(forPath: path)).resizable().aspectRatio(contentMode: .fit)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Dosyayı açacak uygulamanın logosu (klasör ve uygulamalarda gösterilmez).
+            if !isBundleOrFolder, let app = ImageCache.defaultAppIcon(forPath: path) {
+                Image(nsImage: app).resizable().frame(width: 18, height: 18)
+                    .shadow(color: .black.opacity(0.4), radius: 1.5, y: 1)
+                    .offset(x: 2, y: 2)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if !ext.isEmpty, !isBundleOrFolder {
+                Text(ext.count > 5 ? String(ext.prefix(5)) : ext)
+                    .font(.system(size: 7.5, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 3.5).padding(.vertical, 1.5)
+                    .background(Theme.deep, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .offset(x: -1, y: 1)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: refresh.on)
     }
 }

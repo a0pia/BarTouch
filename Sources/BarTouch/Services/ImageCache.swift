@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import QuickLookThumbnailing
 
 /// Küçük resim ve dosya simgesi önbelleği.
 ///
@@ -43,5 +44,42 @@ enum ImageCache {
         let icon = NSWorkspace.shared.icon(forFile: path)
         icons.setObject(icon, forKey: path as NSString)
         return icon
+    }
+
+    // MARK: - Dosya önizlemeleri
+
+    private static let previews: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 120
+        return cache
+    }()
+    private static var pendingPreviews: Set<String> = []
+
+    /// Dosyanın Quick Look küçük resmi (görsel, PDF, video, belge içeriği). Henüz hazır değilse nil döner,
+    /// arka planda üretir ve hazır olunca `onReady` çağrılır.
+    static func preview(forPath path: String, size: CGFloat, onReady: @escaping @MainActor () -> Void) -> NSImage? {
+        let key = "\(path)-\(Int(size))" as NSString
+        if let cached = previews.object(forKey: key) { return cached }
+        guard !pendingPreviews.contains(key as String) else { return nil }
+        pendingPreviews.insert(key as String)
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let request = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: size, height: size),
+                                                   scale: scale, representationTypes: .thumbnail)
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
+            let image = rep?.nsImage
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let image { previews.setObject(image, forKey: key) }
+                    onReady()
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Dosyayı varsayılan olarak açan uygulamanın simgesi (ör. Excel, Önizleme).
+    static func defaultAppIcon(forPath path: String) -> NSImage? {
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: path)) else { return nil }
+        return icon(forPath: app.path)
     }
 }

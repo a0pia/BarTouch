@@ -24,14 +24,22 @@ final class ShelfStore: ObservableObject {
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode([ShelfItem].self, from: data) {
-            items = saved.filter(\.exists)
+            // Eski sürümler Finder'ın "/.file/id=…" referans yolunu saklıyordu; gerçek yola çevir.
+            items = saved.map { item in
+                var item = item
+                if item.path.hasPrefix("/.file/id="), let url = URL(string: "file://" + item.path) {
+                    item.path = Self.resolve(url).path
+                }
+                return item
+            }
+            .filter(\.exists)
         }
     }
 
     func add(_ urls: [URL]) {
         var added: [ShelfItem] = []
         for url in urls where url.isFileURL {
-            let path = url.standardizedFileURL.path
+            let path = Self.resolve(url).standardizedFileURL.path
             guard !items.contains(where: { $0.path == path }) else { continue }
             added.append(ShelfItem(path: path))
         }
@@ -54,6 +62,12 @@ final class ShelfStore: ObservableObject {
             }
         }
         return true
+    }
+
+    /// Finder sürüklemeleri çoğu zaman "file:///.file/id=…" biçiminde dosya referansı verir. Bu yolla ad
+    /// "id=…" görünür, simge de dosya türünü bilemez; referans gerçek dosya yoluna çevrilir.
+    nonisolated static func resolve(_ url: URL) -> URL {
+        (url as NSURL).filePathURL ?? url
     }
 
     func remove(_ item: ShelfItem) {
