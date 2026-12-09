@@ -37,17 +37,40 @@ struct ClockWidget: View {
         WidgetCard {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(context.date, format: .dateTime.hour().minute())
-                        .font(.system(size: 34, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .animation(.liquid, value: context.date)
+                    // AM/PM ayrı ve küçük yazılır: dar kartta "10:26 PM" sığmayınca "PM" ikiye bölünüp
+                    // alt satıra kayıyordu. Saat tek satırda kalır, gerekirse biraz küçülür.
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(context.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+                            .font(.system(size: 34, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .contentTransition(.numericText())
+                            .animation(.liquid, value: context.date)
+                        if let period = Self.dayPeriod(context.date) {
+                            Text(period)
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                    }
                     Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
         }
+    }
+
+    /// Uygulama dili 12 saat biçimi kullanıyorsa "AM"/"PM", kullanmıyorsa nil.
+    private static func dayPeriod(_ date: Date) -> String? {
+        let pattern = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: appLocale) ?? ""
+        guard pattern.contains("a") else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = appLocale
+        return Calendar.current.component(.hour, from: date) < 12 ? formatter.amSymbol : formatter.pmSymbol
     }
 }
 
