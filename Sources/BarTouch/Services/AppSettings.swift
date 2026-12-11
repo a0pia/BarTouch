@@ -175,6 +175,21 @@ final class AppSettings: ObservableObject {
     /// Bir sonraki kısa/uzun mola otomatik başlasın mı?
     @Published var pomodoroAutoAdvance: Bool { didSet { defaults.set(pomodoroAutoAdvance, forKey: "settings.pomodoroAuto") } }
 
+    /// Pano geçmişi diske yazılsın mı?
+    @Published var clipboardSavesHistory: Bool {
+        didSet {
+            defaults.set(clipboardSavesHistory, forKey: "settings.clipboardSaves")
+            ClipboardHistory.shared.savesToDisk = clipboardSavesHistory
+        }
+    }
+    @Published var clipboardPaused: Bool { didSet { defaults.set(clipboardPaused, forKey: "settings.clipboardPaused") } }
+    /// Bu uygulamalar öndeyken kopyalananlar kaydedilmez (paket kimlikleri).
+    @Published var clipboardExcludedApps: Set<String> {
+        didSet { defaults.set(Array(clipboardExcludedApps), forKey: "settings.clipboardExcluded") }
+    }
+    private static let defaultExcludedApps = ["com.apple.keychainaccess", "com.apple.Passwords",
+                                              "com.1password.1password", "com.bitwarden.desktop"]
+
     private init() {
         let d = UserDefaults.standard
         language = AppLanguage(rawValue: d.string(forKey: "settings.language") ?? "") ?? .en
@@ -192,6 +207,9 @@ final class AppSettings: ObservableObject {
         pomodoroBreak = d.object(forKey: "settings.pomodoroBreak") as? Int ?? 5
         pomodoroLongBreak = d.object(forKey: "settings.pomodoroLongBreak") as? Int ?? 15
         pomodoroAutoAdvance = d.object(forKey: "settings.pomodoroAuto") as? Bool ?? true
+        clipboardSavesHistory = d.object(forKey: "settings.clipboardSaves") as? Bool ?? true
+        clipboardPaused = d.bool(forKey: "settings.clipboardPaused")
+        clipboardExcludedApps = Set(d.stringArray(forKey: "settings.clipboardExcluded") ?? Self.defaultExcludedApps)
         MotionPolicy.shared.level = motion
     }
 
