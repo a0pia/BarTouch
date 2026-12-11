@@ -54,14 +54,16 @@ enum ImageCache {
         return cache
     }()
     private static var pendingPreviews: Set<String> = []
+    /// Quick Look'un küçük resim üretemediği dosyalar; her çizimde yeniden denenmez.
+    private static var failedPreviews: Set<String> = []
 
     /// Dosyanın Quick Look küçük resmi (görsel, PDF, video, belge içeriği). Henüz hazır değilse nil döner,
     /// arka planda üretir ve hazır olunca `onReady` çağrılır.
     static func preview(forPath path: String, size: CGFloat, onReady: @escaping @MainActor () -> Void) -> NSImage? {
-        let key = "\(path)-\(Int(size))" as NSString
-        if let cached = previews.object(forKey: key) { return cached }
-        guard !pendingPreviews.contains(key as String) else { return nil }
-        pendingPreviews.insert(key as String)
+        let key = "\(path)-\(Int(size))"
+        if let cached = previews.object(forKey: key as NSString) { return cached }
+        guard !failedPreviews.contains(key), !pendingPreviews.contains(key) else { return nil }
+        pendingPreviews.insert(key)
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         let request = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: size, height: size),
                                                    scale: scale, representationTypes: .thumbnail)
@@ -69,7 +71,9 @@ enum ImageCache {
             let image = rep?.nsImage
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if let image { previews.setObject(image, forKey: key) }
+                    // Önbellek görseli atarsa yeniden üretilebilsin diye "bekliyor" işareti kaldırılır.
+                    pendingPreviews.remove(key)
+                    if let image { previews.setObject(image, forKey: key as NSString) } else { failedPreviews.insert(key) }
                     onReady()
                 }
             }
