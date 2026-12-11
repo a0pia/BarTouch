@@ -14,6 +14,9 @@ struct NotchView: View {
     private var isOpen: Bool { vm.state == .open }
     private var isHovering: Bool { vm.state == .hovering }
 
+    /// Raf sekmesi gizliyken dosya bırakma kabul edilmez; görünmeyen bir rafa eklenmesin.
+    private var shelfEnabled: Bool { !settings.hiddenTabs.contains(NotchViewModel.Tab.shelf.rawValue) }
+
     var body: some View {
         let size = vm.currentSize
 
@@ -105,13 +108,13 @@ struct NotchView: View {
             }
         }
         // Dosya sürüklenince raf açılır; bırakılan dosyalar rafa eklenir.
-        .onDrop(of: [UTType.fileURL], isTargeted: Binding(
+        .onDrop(of: shelfEnabled ? [UTType.fileURL] : [], isTargeted: Binding(
             get: { vm.isDropTargeted },
             set: { targeted in
                 vm.isDropTargeted = targeted
                 if targeted { onFileDragEnter() }
             })) { providers in
-            ShelfStore.shared.add(providers: providers)
+            shelfEnabled && ShelfStore.shared.add(providers: providers)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(isOpen ? .liquid : .liquidSoft, value: vm.state)
