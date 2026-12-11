@@ -122,3 +122,62 @@ struct ClipboardImageTests {
         #expect(result.pixelsHigh == 400)
     }
 }
+
+@MainActor
+struct ClipboardFeatureTests {
+    func history(_ board: NSPasteboard = NSPasteboard.withUniqueName()) -> ClipboardHistory {
+        ClipboardHistory(storeURL: FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString)/c.json"),
+                         pasteboard: board, watches: false)
+    }
+
+    @Test func searchMatchesTextAndFileNamesIgnoringCase() {
+        let items = [ClipItem(id: UUID(), kind: .text, text: "Merhaba Dünya", date: .now),
+                     ClipItem(id: UUID(), kind: .file, filePaths: ["/tmp/Rapor.pdf"], date: .now),
+                     ClipItem(id: UUID(), kind: .image, imageData: Data([1]), date: .now)]
+        #expect(ClipboardHistory.filter(items, query: "dünya").count == 1)
+        #expect(ClipboardHistory.filter(items, query: "rapor").count == 1)
+        #expect(ClipboardHistory.filter(items, query: "  ").count == 3)
+        #expect(ClipboardHistory.filter(items, query: "yok").isEmpty)
+    }
+
+    @Test func keepsRichTextWhenCopyingBack() {
+        let board = NSPasteboard.withUniqueName()
+        let h = history(board)
+        let rtf = Data("{\\rtf1 hi}".utf8)
+        let item = h.insert(ClipItem(id: UUID(), kind: .text, text: "hi", rich: [NSPasteboard.PasteboardType.rtf.rawValue: rtf], date: .now))
+        board.clearContents()
+        h.copy(item)
+        #expect(board.string(forType: .string) == "hi")
+        #expect(board.data(forType: .rtf) == rtf)
+    }
+
+    @Test func readsRichTextFromThePasteboard() {
+        let board = NSPasteboard.withUniqueName()
+        board.clearContents()
+        board.setString("hi", forType: .string)
+        board.setData(Data("{\\rtf1 hi}".utf8), forType: .rtf)
+        #expect(ClipboardHistory.richTypes(on: board)[NSPasteboard.PasteboardType.rtf.rawValue] != nil)
+    }
+}
+
+@MainActor
+struct TabCyclingTests {
+    @Test func cyclesThroughVisibleTabsAndWraps() {
+        let vm = NotchViewModel()
+        let tabs = vm.visibleTabs
+        vm.tab = tabs[0]
+        vm.cycleTab(by: -1)
+        #expect(vm.tab == tabs.last)
+        vm.cycleTab(by: 1)
+        #expect(vm.tab == tabs[0])
+    }
+
+    @Test func shortcutNumbersPickVisibleTabs() {
+        let vm = NotchViewModel()
+        vm.selectTab(number: 2)
+        #expect(vm.tab == vm.visibleTabs[1])
+        let before = vm.tab
+        vm.selectTab(number: 99)
+        #expect(vm.tab == before)
+    }
+}

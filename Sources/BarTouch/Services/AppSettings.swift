@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import ApplicationServices
 import os
 import UniformTypeIdentifiers
 import UserNotifications
@@ -198,6 +199,20 @@ final class AppSettings: ObservableObject {
     /// Tam ekran uygulamalarda fareyi üste götürmek paneli açmasın.
     @Published var disabledInFullScreen: Bool { didSet { defaults.set(disabledInFullScreen, forKey: "settings.noFullScreen") } }
     /// Zamanlayıcı bitince sistem bildirimi de gönderilsin.
+    /// ⌃⌥V ve ⌃⌥N genel kısayolları.
+    @Published var globalShortcuts: Bool {
+        didSet {
+            defaults.set(globalShortcuts, forKey: "settings.globalShortcuts")
+            if globalShortcuts { GlobalHotKeys.shared.register() } else { GlobalHotKeys.shared.unregister() }
+        }
+    }
+    /// Pano öğesine tıklayınca öndeki uygulamaya ⌘V gönderilsin (Erişilebilirlik izni gerekir).
+    @Published var clipboardPastes: Bool {
+        didSet {
+            defaults.set(clipboardPastes, forKey: "settings.clipboardPastes")
+            if clipboardPastes { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
+        }
+    }
     @Published var timerSystemNotification: Bool {
         didSet {
             defaults.set(timerSystemNotification, forKey: "settings.timerNotification")
@@ -242,6 +257,8 @@ final class AppSettings: ObservableObject {
         swipeOpensScreenshot = d.object(forKey: "settings.swipeScreenshot") as? Bool ?? true
         notchlessMode = NotchlessMode(rawValue: d.string(forKey: "settings.notchless") ?? "") ?? .always
         disabledInFullScreen = d.bool(forKey: "settings.noFullScreen")
+        globalShortcuts = d.object(forKey: "settings.globalShortcuts") as? Bool ?? true
+        clipboardPastes = d.bool(forKey: "settings.clipboardPastes")
         timerSystemNotification = d.bool(forKey: "settings.timerNotification")
         checksForUpdates = d.object(forKey: "settings.updates") as? Bool ?? true
         clipboardSavesHistory = d.object(forKey: "settings.clipboardSaves") as? Bool ?? true

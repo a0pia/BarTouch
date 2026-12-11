@@ -281,7 +281,7 @@ private struct ExpandedContent: View {
                     case .home: HomeTab()
                     case .launcher: LauncherTab { vm.requestClose?() }
                     case .media: MediaTab()
-                    case .clipboard: ClipboardTab()
+                    case .clipboard: ClipboardTab(onPaste: { vm.requestClose?() })
                     case .shelf: ShelfTab(isTargeted: vm.isDropTargeted)
                     case .timer: TimerTab()
                     case .tools: ToolsTab {
