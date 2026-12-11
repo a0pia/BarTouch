@@ -2,6 +2,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 import os
+import UserNotifications
 
 /// Uygulama dili. "system" macOS'un tercih ettiği dili izler (Türkçe değilse İngilizce).
 enum AppLanguage: String, CaseIterable, Identifiable {
@@ -195,6 +196,15 @@ final class AppSettings: ObservableObject {
     @Published var notchlessMode: NotchlessMode { didSet { defaults.set(notchlessMode.rawValue, forKey: "settings.notchless") } }
     /// Tam ekran uygulamalarda fareyi üste götürmek paneli açmasın.
     @Published var disabledInFullScreen: Bool { didSet { defaults.set(disabledInFullScreen, forKey: "settings.noFullScreen") } }
+    /// Zamanlayıcı bitince sistem bildirimi de gönderilsin.
+    @Published var timerSystemNotification: Bool {
+        didSet {
+            defaults.set(timerSystemNotification, forKey: "settings.timerNotification")
+            if timerSystemNotification, Bundle.main.bundleIdentifier != nil {
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            }
+        }
+    }
     @Published var checksForUpdates: Bool { didSet { defaults.set(checksForUpdates, forKey: "settings.updates") } }
     /// Pano geçmişi diske yazılsın mı?
     @Published var clipboardSavesHistory: Bool {
@@ -231,6 +241,7 @@ final class AppSettings: ObservableObject {
         swipeOpensScreenshot = d.object(forKey: "settings.swipeScreenshot") as? Bool ?? true
         notchlessMode = NotchlessMode(rawValue: d.string(forKey: "settings.notchless") ?? "") ?? .always
         disabledInFullScreen = d.bool(forKey: "settings.noFullScreen")
+        timerSystemNotification = d.bool(forKey: "settings.timerNotification")
         checksForUpdates = d.object(forKey: "settings.updates") as? Bool ?? true
         clipboardSavesHistory = d.object(forKey: "settings.clipboardSaves") as? Bool ?? true
         clipboardPaused = d.bool(forKey: "settings.clipboardPaused")

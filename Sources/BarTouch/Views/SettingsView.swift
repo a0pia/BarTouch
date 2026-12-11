@@ -128,6 +128,11 @@ struct SettingsContent: View {
                               isOn: $settings.pomodoroAutoAdvance)
                 }
 
+                section(L("Zamanlayıcı", "Timer")) {
+                    toggleRow(L("Süre dolunca sistem bildirimi de gönder", "Also send a system notification when time's up"),
+                              isOn: $settings.timerSystemNotification)
+                }
+
                 section(L("Takvim", "Calendar")) {
                     row(L("Etkinlik uyarısı", "Event reminder")) {
                         FlatSegmented(options: [(0, L("Kapalı", "Off"))] + [1, 5, 10, 15].map { ($0, L("\($0) dk", "\($0) min")) },

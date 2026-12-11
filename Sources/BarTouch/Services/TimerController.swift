@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
 /// Zamanlayıcı bitince çentikten düşen bildirim.
 struct TimerNotice: Equatable {
@@ -15,7 +16,7 @@ struct TimerNotice: Equatable {
 final class TimerController: ObservableObject {
     static let shared = TimerController()
 
-    enum Phase: Equatable {
+    enum Phase: String, Codable, Equatable {
         case countdown, focus, shortBreak, longBreak
 
         var title: String {
@@ -54,7 +55,16 @@ final class TimerController: ObservableObject {
     /// Tamamlanan odak turları.
     @Published private(set) var completedFocus = 0
 
-    var onFinish: ((TimerNotice) -> Void)?
+    var onFinish: ((TimerNotice) -> Void)? {
+        didSet {
+            // Uygulama kapalıyken biten süre, dinleyici bağlanınca bildirilir.
+            if let notice = missedNotice, let onFinish {
+                missedNotice = nil
+                onFinish(notice)
+            }
+        }
+    }
+    private var missedNotice: TimerNotice?
 
     var isActive: Bool { endsAt != nil || pausedRemaining != nil }
     var isPaused: Bool { pausedRemaining != nil }
@@ -62,7 +72,48 @@ final class TimerController: ObservableObject {
     private var tick: Timer?
     private let settings = AppSettings.shared
 
-    init() {}
+    private struct Saved: Codable {
+        var phase: Phase
+        var total: TimeInterval
+        var endsAt: Date?
+        var pausedRemaining: TimeInterval?
+        var isPomodoro: Bool
+        var completedFocus: Int
+    }
+
+    private let defaults: UserDefaults
+    private static let stateKey = "timer.state"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        restore()
+    }
+
+    private func persist() {
+        guard isActive else { defaults.removeObject(forKey: Self.stateKey); return }
+        let saved = Saved(phase: phase, total: total, endsAt: endsAt, pausedRemaining: pausedRemaining,
+                          isPomodoro: isPomodoro, completedFocus: completedFocus)
+        defaults.set(try? JSONEncoder().encode(saved), forKey: Self.stateKey)
+    }
+
+    private func restore() {
+        guard let data = defaults.data(forKey: Self.stateKey),
+              let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        if let end = saved.endsAt, end <= Date() {
+            missedNotice = TimerNotice(title: L("Süre doldu", "Time's up"),
+                                       detail: L("Uygulama kapalıyken süre doldu", "Ended while BarTouch was closed"),
+                                       symbol: "bell.fill", tint: Theme.glow)
+            defaults.removeObject(forKey: Self.stateKey)
+            return
+        }
+        phase = saved.phase
+        total = saved.total
+        endsAt = saved.endsAt
+        pausedRemaining = saved.pausedRemaining
+        isPomodoro = saved.isPomodoro
+        completedFocus = saved.completedFocus
+        if endsAt != nil { schedule() }
+    }
 
     func remaining(at date: Date = Date()) -> TimeInterval {
         if let pausedRemaining { return pausedRemaining }
@@ -101,6 +152,7 @@ final class TimerController: ObservableObject {
             endsAt = nil
             tick?.invalidate()
         }
+        persist()
     }
 
     func add(minutes: Double) {
@@ -108,6 +160,7 @@ final class TimerController: ObservableObject {
         total += extra
         if let endsAt { self.endsAt = endsAt.addingTimeInterval(extra) }
         if let paused = pausedRemaining { pausedRemaining = paused + extra }
+        persist()
     }
 
     func stop() {
@@ -116,6 +169,7 @@ final class TimerController: ObservableObject {
         pausedRemaining = nil
         isPomodoro = false
         total = 0
+        persist()
     }
 
     /// Pomodoro'da sıradaki aşamaya atlar.
@@ -141,6 +195,7 @@ final class TimerController: ObservableObject {
         endsAt = Date().addingTimeInterval(total)
         pausedRemaining = nil
         schedule()
+        persist()
     }
 
     private func schedule() {
@@ -167,6 +222,7 @@ final class TimerController: ObservableObject {
                                      detail: L("\(formatTime(total)) zamanlayıcı bitti", "\(formatTime(total)) timer finished"),
                                      symbol: "bell.fill", tint: Theme.glow)
             stop()
+            notifySystem(notice)
             onFinish?(notice)
         }
     }
@@ -183,8 +239,10 @@ final class TimerController: ObservableObject {
             let detail = next == .focus
                 ? L("Sıradaki: \(settings.pomodoroWork) dk odak", "Next: \(settings.pomodoroWork) min focus")
                 : L("\(phase.title) bitti · \(next.title) zamanı", "\(phase.title) done · time for a \(next.title.lowercased())")
-            onFinish?(TimerNotice(title: next == .focus ? L("Mola bitti", "Break's over") : L("Tur tamam!", "Round complete!"),
-                                  detail: detail, symbol: next.symbol, tint: next.tint))
+            let notice = TimerNotice(title: next == .focus ? L("Mola bitti", "Break's over") : L("Tur tamam!", "Round complete!"),
+                                     detail: detail, symbol: next.symbol, tint: next.tint)
+            notifySystem(notice)
+            onFinish?(notice)
         }
         if settings.pomodoroAutoAdvance || !announce {
             begin(next, seconds: duration(of: next))
@@ -194,6 +252,17 @@ final class TimerController: ObservableObject {
             total = duration(of: next)
             endsAt = nil
             pausedRemaining = total
+            persist()
         }
+    }
+
+    /// Çentik görünmüyorsa (ör. harici ekranda çalışırken) sistem bildirimi de gönderilebilir.
+    private func notifySystem(_ notice: TimerNotice) {
+        guard settings.timerSystemNotification, Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.detail
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id.uuidString,
+                                                                     content: content, trigger: nil))
     }
 }
