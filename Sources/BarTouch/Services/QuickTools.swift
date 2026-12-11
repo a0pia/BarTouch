@@ -116,7 +116,12 @@ final class QuickSettings: ObservableObject {
         return true
     }
 
+    private var focusCheckedAt = Date.distantPast
+
     func checkFocusShortcut() {
+        // Bulunduysa 5 dakika yeniden sorulmaz; bulunmadıysa kullanıcı az önce oluşturmuş olabilir.
+        if focusShortcutExists == true, Date().timeIntervalSince(focusCheckedAt) < 300 { return }
+        focusCheckedAt = Date()
         DispatchQueue.global(qos: .utility).async {
             let output = Self.run("/usr/bin/shortcuts", ["list"]) ?? ""
             let exists = output.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == Self.focusShortcutName }

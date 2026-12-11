@@ -18,6 +18,9 @@ final class ShelfStore: ObservableObject {
     @Published private(set) var items: [ShelfItem] = []
     /// Son eklenenler (kısa süre vurgulanır).
     @Published private(set) var recentlyAdded: Set<UUID> = []
+    /// Dosya sistemi bilgileri; kutucuklar her çizimde diske bakmasın diye burada tutulur.
+    @Published private(set) var missing: Set<String> = []
+    private(set) var directories: Set<String> = []
 
     private let key = "shelf.items"
 
@@ -34,6 +37,22 @@ final class ShelfStore: ObservableObject {
             }
             .filter(\.exists)
         }
+        refreshExistence()
+    }
+
+    /// Raf görünürken ve içerik değişince çağrılır.
+    func refreshExistence() {
+        var gone: Set<String> = [], folders: Set<String> = []
+        for item in items {
+            var isDirectory: ObjCBool = false
+            if !FileManager.default.fileExists(atPath: item.path, isDirectory: &isDirectory) {
+                gone.insert(item.path)
+            } else if isDirectory.boolValue {
+                folders.insert(item.path)
+            }
+        }
+        directories = folders
+        if gone != missing { missing = gone }
     }
 
     func add(_ urls: [URL]) {
@@ -46,6 +65,7 @@ final class ShelfStore: ObservableObject {
         guard !added.isEmpty else { return }
         items.append(contentsOf: added)
         recentlyAdded = Set(added.map(\.id))
+        refreshExistence()
         save()
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { ShelfStore.shared.recentlyAdded = [] }
