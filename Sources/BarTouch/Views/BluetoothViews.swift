@@ -74,6 +74,6 @@ private struct DeviceRow: View {
         .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .animation(.liquidSnappy, value: device.isConnected)
         .animation(.liquidSnappy, value: isBusy)
-        .hoverLift(1.02, highlight: false)
+        .hoverLift(1.02)
     }
 }

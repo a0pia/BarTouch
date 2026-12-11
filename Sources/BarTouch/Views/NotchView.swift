@@ -335,7 +335,7 @@ private struct TabButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.bouncy)
-        .hoverLift(1.12, highlight: false)
+        .hoverLift(1.12)
         .help(tab.title)
     }
 }

@@ -38,11 +38,6 @@ enum AppleScript {
             DispatchQueue.main.async { MainActor.assumeIsolated { completion(result) } }
         }
     }
-
-    /// Bir Swift metnini AppleScript dize sabiti olarak güvenle yazar.
-    static func literal(_ s: String) -> String {
-        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-    }
 }
 
 extension NSAppleEventDescriptor {

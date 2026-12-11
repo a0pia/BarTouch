@@ -110,7 +110,7 @@ struct WallpaperTab: View {
             else if !wallpaper.isEnabled { wallpaper.isEnabled = true }
             else { wallpaper.userPaused.toggle() }
         }
-        .hoverLift(1.02, highlight: false)
+        .hoverLift(1.02)
         .animation(.liquid, value: wallpaper.thumbnail)
         .help(wallpaper.videoURL == nil ? L("Video seç", "Choose video") : !wallpaper.isEnabled ? L("Aç", "Turn on") : wallpaper.userPaused ? L("Devam ettir", "Resume") : L("Duraklat", "Pause"))
         .onAppear { wallpaper.previewVisible = true }

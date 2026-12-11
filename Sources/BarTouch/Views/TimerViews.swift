@@ -58,7 +58,7 @@ struct TimerTab: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(BouncyButtonStyle(pressedScale: 0.96))
-                    .hoverLift(1.02, highlight: false)
+                    .hoverLift(1.02)
                 }
             }
             .staggeredAppear(1, step: 0.07, base: 0.08)
@@ -137,6 +137,6 @@ struct TimerTab: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(BouncyButtonStyle(pressedScale: 0.92))
-        .hoverLift(1.05, highlight: false)
+        .hoverLift(1.05)
     }
 }
