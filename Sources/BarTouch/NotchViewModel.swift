@@ -247,7 +247,8 @@ final class NotchViewModel: ObservableObject {
         case .launcher:
             if tick % 2 == 0 { AppLauncher.shared.refreshRunning() }
         case .media:
-            SpotifyController.shared.refresh()
+            // Arada bir eşitlenir (Spotify'dan sarma bildirim yayınlamaz); diğer saniyelerde yerelde ilerler.
+            if tick % 10 == 0 { SpotifyController.shared.refresh() } else { SpotifyController.shared.advance() }
         case .controls:
             if tick % 2 == 0 {
                 AudioController.shared.refresh()

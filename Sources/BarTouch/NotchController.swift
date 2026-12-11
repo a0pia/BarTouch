@@ -64,7 +64,6 @@ final class NotchController {
     private var refreshTick = 0
     private var screen: NSScreen?
     private var spotifySub: AnyCancellable?
-    private var spotifyPoll: Timer?
     private var subscriptions: Set<AnyCancellable> = []
     /// İki parmakla aşağı kaydırmada bu hareket boyunca biriken mesafe.
     private var swipeDistance: CGFloat = 0
@@ -177,20 +176,13 @@ final class NotchController {
 
     // MARK: - Kapalıyken çalan şarkı
 
-    /// Spotify'ın durum bildirimleri şarkı değişimlerini anında getirir; seyrek yoklama ise
-    /// Spotify kapatıldığında (bildirim gelmez) küçük göstergenin kalkmasını sağlar.
+    /// Şarkı değişimleri ve Spotify'ın açılıp kapanması bildirimlerle gelir; yoklama yoktur.
     private func startNowPlaying() {
         let spotify = SpotifyController.shared
         spotifySub = spotify.$track
             .removeDuplicates { $0?.name == $1?.name && $0?.isPlaying == $1?.isPlaying && $0?.artworkURL == $1?.artworkURL }
             .sink { [weak self] track in self?.vm.nowPlaying = track }
         spotify.refresh()
-        spotifyPoll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.vm.state != .open else { return }
-                SpotifyController.shared.refresh()
-            }
-        }
     }
 
     // MARK: - Seviye göstergesi, zamanlayıcı, takvim, ayarlar

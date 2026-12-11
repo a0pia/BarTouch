@@ -9,11 +9,23 @@ struct ScriptError: Error {
 enum AppleScript {
     private static let queue = DispatchQueue(label: "BarTouch.AppleScript", qos: .userInitiated)
 
+    /// Derlenmiş betikler; yalnızca `queue` üzerinde okunup yazılır.
+    nonisolated(unsafe) private static var compiled: [String: NSAppleScript] = [:]
+
+    private static func script(for source: String) -> NSAppleScript? {
+        if let cached = compiled[source] { return cached }
+        // Ses ve sarma komutları her değerde yeni metin üretir; önbellek sınırlı tutulur.
+        if compiled.count >= 32 { compiled.removeAll() }
+        let script = NSAppleScript(source: source)
+        compiled[source] = script
+        return script
+    }
+
     static func run(_ source: String,
                     completion: (@MainActor (Result<NSAppleEventDescriptor, ScriptError>) -> Void)? = nil) {
         queue.async {
             var error: NSDictionary?
-            let output = NSAppleScript(source: source)?.executeAndReturnError(&error)
+            let output = script(for: source)?.executeAndReturnError(&error)
             let result: Result<NSAppleEventDescriptor, ScriptError>
             if let output, error == nil {
                 result = .success(output)
