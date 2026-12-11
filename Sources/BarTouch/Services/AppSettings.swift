@@ -195,6 +195,7 @@ final class AppSettings: ObservableObject {
     @Published var notchlessMode: NotchlessMode { didSet { defaults.set(notchlessMode.rawValue, forKey: "settings.notchless") } }
     /// Tam ekran uygulamalarda fareyi üste götürmek paneli açmasın.
     @Published var disabledInFullScreen: Bool { didSet { defaults.set(disabledInFullScreen, forKey: "settings.noFullScreen") } }
+    @Published var checksForUpdates: Bool { didSet { defaults.set(checksForUpdates, forKey: "settings.updates") } }
     /// Pano geçmişi diske yazılsın mı?
     @Published var clipboardSavesHistory: Bool {
         didSet {
@@ -230,6 +231,7 @@ final class AppSettings: ObservableObject {
         swipeOpensScreenshot = d.object(forKey: "settings.swipeScreenshot") as? Bool ?? true
         notchlessMode = NotchlessMode(rawValue: d.string(forKey: "settings.notchless") ?? "") ?? .always
         disabledInFullScreen = d.bool(forKey: "settings.noFullScreen")
+        checksForUpdates = d.object(forKey: "settings.updates") as? Bool ?? true
         clipboardSavesHistory = d.object(forKey: "settings.clipboardSaves") as? Bool ?? true
         clipboardPaused = d.bool(forKey: "settings.clipboardPaused")
         clipboardExcludedApps = Set(d.stringArray(forKey: "settings.clipboardExcluded") ?? Self.defaultExcludedApps)

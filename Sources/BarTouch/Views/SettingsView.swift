@@ -18,6 +18,7 @@ struct SettingsView: View {
 struct SettingsContent: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var calendar = CalendarService.shared
+    @ObservedObject private var updates = UpdateChecker.shared
 
     var body: some View {
             VStack(alignment: .leading, spacing: 16) {
@@ -55,6 +56,17 @@ struct SettingsContent: View {
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                     }
                 }
+
+                section(L("Güncellemeler", "Updates")) {
+                    toggleRow(L("Yeni sürümleri günde bir denetle", "Check for new versions daily"), isOn: $settings.checksForUpdates)
+                    if let version = updates.newVersion {
+                        row(L("Yeni sürüm var: \(version)", "New version available: \(version)")) {
+                            Button(L("İndir", "Download")) { updates.openReleasePage() }
+                                .buttonStyle(FlatButtonStyle(prominent: true))
+                        }
+                    }
+                }
+                .onAppear { updates.checkIfDue() }
 
                 section(L("Görünüm", "Appearance")) {
                     row(L("Tema", "Theme")) {
