@@ -63,8 +63,42 @@ struct SettingsDefaultsTests {
 
 @MainActor
 struct TimerControllerTests {
+    func store() -> UserDefaults {
+        let name = "BarTouchTests-timer-\(UUID().uuidString)"
+        return UserDefaults(suiteName: name)!
+    }
+
+    @Test func pausedPomodoroSurvivesARestart() {
+        let defaults = store()
+        let first = TimerController(defaults: defaults)
+        first.startPomodoro()
+        first.skip()
+        first.togglePause()
+        let second = TimerController(defaults: defaults)
+        #expect(second.phase == .shortBreak)
+        #expect(second.isPomodoro)
+        #expect(second.completedFocus == 1)
+        #expect(second.isPaused)
+        #expect(abs(second.remaining() - first.remaining()) < 1)
+        second.stop()
+        #expect(!TimerController(defaults: defaults).isActive)
+    }
+
+    @Test func reportsATimerThatEndedWhileTheAppWasClosed() {
+        let defaults = store()
+        let first = TimerController(defaults: defaults)
+        first.start(minutes: 0.001)
+        Thread.sleep(forTimeInterval: 1.1)
+        let second = TimerController(defaults: defaults)
+        var notices: [TimerNotice] = []
+        second.onFinish = { notices.append($0) }
+        #expect(notices.count == 1)
+        #expect(!second.isActive)
+        #expect(!TimerController(defaults: defaults).isActive)
+    }
+
     @Test func pauseKeepsTheRemainingTimeAndMinutesCanBeAdded() {
-        let timer = TimerController()
+        let timer = TimerController(defaults: store())
         timer.start(minutes: 5)
         timer.togglePause()
         #expect(timer.isPaused)
@@ -77,7 +111,7 @@ struct TimerControllerTests {
     }
 
     @Test func everyFourthBreakIsLong() {
-        let timer = TimerController()
+        let timer = TimerController(defaults: store())
         timer.startPomodoro()
         var breaks: [TimerController.Phase] = []
         for _ in 0..<4 {
