@@ -19,8 +19,33 @@ final class NotchPanel: NSPanel {
         ignoresMouseEvents = true
     }
 
-    override var canBecomeKey: Bool { true }
+    /// Panel klavyeyi yalnızca bir metin alanına tıklanınca alır; fare üzerinde bekleyip açıldığında
+    /// öndeki uygulamada yazılan tuşlar oraya gitmeye devam eder.
+    private var wantsKey = false
+
+    override var canBecomeKey: Bool { wantsKey }
     override var canBecomeMain: Bool { false }
+
+    static func isTextInput(_ view: NSView?) -> Bool {
+        sequence(first: view, next: { $0?.superview }).contains { $0 is NSText }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, Self.isTextInput(contentView?.hitTest(event.locationInWindow)) {
+            wantsKey = true
+            makeKey()
+        }
+        super.sendEvent(event)
+    }
+
+    /// Klavyeyi öndeki uygulamaya geri verir. Etkinleştirmeyen panelde bunun güvenilir yolu
+    /// pencereyi bir an kaldırıp yeniden göstermektir.
+    func releaseKeyboard() {
+        wantsKey = false
+        guard isKeyWindow else { return }
+        orderOut(nil)
+        orderFrontRegardless()
+    }
 }
 
 /// Paneldeki ilk tıklamanın da doğrudan SwiftUI'ye ulaşmasını sağlar.
@@ -356,7 +381,6 @@ final class NotchController {
         vm.clearPeek()
         vm.state = .open
         panel.ignoresMouseEvents = false
-        panel.makeKey()
 
         vm.refreshVisible()
         refreshTimer?.invalidate()
@@ -377,6 +401,7 @@ final class NotchController {
         vm.state = .closed
         vm.showsSettings = false
         panel.ignoresMouseEvents = true
+        panel.releaseKeyboard()
         refreshTimer?.invalidate()
         refreshTimer = nil
     }
