@@ -163,19 +163,47 @@ struct BatteryBadge: View {
 // MARK: - Notlar
 
 struct NotesWidget: View {
-    @AppStorage("quickNotes") private var notes = ""
+    @ObservedObject private var store = NotesStore.shared
 
     var body: some View {
         WidgetCard {
             VStack(alignment: .leading, spacing: 6) {
-                Label(L("Hızlı not", "Quick note"), systemImage: "note.text")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $notes)
+                HStack(spacing: 4) {
+                    Label(L("Hızlı not", "Quick note"), systemImage: "note.text")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 2)
+                    if store.notes.count > 1 {
+                        button("chevron.left", L("Önceki not", "Previous note")) { store.select(offset: -1) }
+                        Text("\(store.index + 1)/\(store.notes.count)").font(.system(size: 10)).monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                        button("chevron.right", L("Sonraki not", "Next note")) { store.select(offset: 1) }
+                    }
+                    button("plus", L("Yeni not", "New note")) { store.add() }
+                    button("square.and.arrow.up", L("Markdown olarak kaydet", "Save as Markdown")) { store.exportCurrent() }
+                    button("trash", L("Notu sil", "Delete note")) { store.deleteCurrent() }
+                }
+                TextEditor(text: Binding(get: { store.current.text }, set: { store.update($0) }))
+                    .id(store.current.id)
                     .font(.system(size: 13))
                     .scrollContentBackground(.hidden)
                     .scrollIndicators(.never)
+                    .overlay(alignment: .topLeading) {
+                        if store.current.text.isEmpty {
+                            Text(L("Bir şeyler yazın…", "Write something…"))
+                                .font(.system(size: 13)).foregroundStyle(.tertiary)
+                                .padding(.leading, 5).allowsHitTesting(false)
+                        }
+                    }
             }
         }
+    }
+
+    private func button(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).frame(width: 18, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.bouncy).foregroundStyle(.secondary).help(help).accessibilityLabel(help)
     }
 }
