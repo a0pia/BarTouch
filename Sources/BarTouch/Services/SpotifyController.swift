@@ -44,17 +44,17 @@ final class SpotifyController: ObservableObject {
         guard !inFlight else { return }
         inFlight = true
 
-        AppleScript.run("""
-        tell application "Spotify"
+        AppleScript.run(Self.wrap("""
             set t to current track
             return {player state as string, name of t, artist of t, artwork url of t, player position, duration of t, sound volume}
-        end tell
-        """) { [weak self] result in
+        """)) { [weak self] result in
             guard let self else { return }
             self.inFlight = false
             switch result {
             case .success(let d):
                 self.permissionDenied = false
+                // Boş liste: betik çalışana kadar Spotify kapanmış.
+                if d.numberOfItems == 0 { self.track = nil; return }
                 guard let name = d.item(1)?.stringValue, !name.isEmpty else { self.markFailure(); return }
                 self.failures = 0
                 self.track = SpotifyTrack(
@@ -99,7 +99,7 @@ final class SpotifyController: ObservableObject {
     private func sendPendingVolume() {
         guard !volumeInFlight, let value = pendingVolume else { return }
         volumeInFlight = true
-        AppleScript.run("tell application \"Spotify\" to set sound volume to \(value)") { [weak self] _ in
+        AppleScript.run(Self.wrap("set sound volume to \(value)")) { [weak self] _ in
             guard let self else { return }
             self.volumeInFlight = false
             if self.pendingVolume == value { self.pendingVolume = nil } else { self.sendPendingVolume() }
@@ -111,7 +111,22 @@ final class SpotifyController: ObservableObject {
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
+    /// Betiği yalnızca Spotify açıkken çalıştırır; aksi halde `tell` Spotify'ı yeniden açar.
+    /// Zaman aşımı, yanıt vermeyen Spotify'ın diğer betikleri dakikalarca bekletmesini önler.
+    static func wrap(_ body: String) -> String {
+        """
+        if application "Spotify" is running then
+            with timeout of 3 seconds
+                tell application "Spotify"
+                    \(body)
+                end tell
+            end timeout
+        end if
+        return {}
+        """
+    }
+
     private func command(_ cmd: String) {
-        AppleScript.run("tell application \"Spotify\" to \(cmd)") { [weak self] _ in self?.refresh() }
+        AppleScript.run(Self.wrap(cmd)) { [weak self] _ in self?.refresh() }
     }
 }
