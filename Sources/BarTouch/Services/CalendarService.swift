@@ -82,6 +82,7 @@ final class CalendarService: ObservableObject {
                 MainActor.assumeIsolated {
                     let service = CalendarService.shared
                     service.status = EKEventStore.authorizationStatus(for: .event)
+                    Log.calendar.info("Takvim izni: \(service.status.rawValue, privacy: .public)")
                     service.refresh()
                 }
             }

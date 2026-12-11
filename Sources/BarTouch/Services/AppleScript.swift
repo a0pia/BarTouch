@@ -30,6 +30,8 @@ enum AppleScript {
             if let output, error == nil {
                 result = .success(output)
             } else {
+                // Hata metni şarkı adı vb. içerebilir; yalnızca kod herkese açık yazılır.
+                Log.system.error("AppleScript hatası \(error?[NSAppleScript.errorNumber] as? Int ?? -1, privacy: .public): \(error?[NSAppleScript.errorMessage] as? String ?? "")")
                 result = .failure(ScriptError(
                     code: error?[NSAppleScript.errorNumber] as? Int ?? -1,
                     message: error?[NSAppleScript.errorMessage] as? String ?? L("Bilinmeyen hata", "Unknown error")))
