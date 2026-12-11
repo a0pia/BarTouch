@@ -96,6 +96,9 @@ func L(_ tr: String, _ en: String) -> String {
     AppSettings.currentLanguage == .tr ? tr : en
 }
 
+/// Türkçede "%42", İngilizcede "42%".
+func percentText(_ value: Int) -> String { L("%\(value)", "\(value)%") }
+
 /// Kullanıcı ayarları; hepsi UserDefaults'ta saklanır.
 @MainActor
 final class AppSettings: ObservableObject {
