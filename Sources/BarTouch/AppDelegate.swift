@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var controller: NotchController?
+    private var coordinator: NotchCoordinator?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Girişte başlatma ile elle açma çakışırsa ikinci kopya hemen kapanır.
@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        controller = NotchController()
+        coordinator = NotchCoordinator()
         // Kayıtlı video varsa duvar kağıdı açılışta hemen başlasın.
         _ = WallpaperController.shared
     }

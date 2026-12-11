@@ -52,3 +52,21 @@ struct TabOverflowTests {
         #expect(Set(split.bar + split.overflow) == Set(Tab.allCases))
     }
 }
+
+@MainActor
+struct ScreenModeTests {
+    let screens: [UInt32] = [1, 2, 3]
+
+    @Test func internalAndFollowMouseUseOneAutomaticPanel() {
+        #expect(NotchCoordinator.targets(mode: .internalDisplay, displays: screens) == [nil])
+        #expect(NotchCoordinator.targets(mode: .followMouse, displays: screens) == [nil])
+    }
+
+    @Test func allScreensGetTheirOwnPanel() {
+        #expect(NotchCoordinator.targets(mode: .allDisplays, displays: screens) == [1, 2, 3])
+    }
+
+    @Test func allScreensFallsBackToOnePanelWhenNothingIsConnected() {
+        #expect(NotchCoordinator.targets(mode: .allDisplays, displays: []) == [nil])
+    }
+}

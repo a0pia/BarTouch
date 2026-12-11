@@ -41,6 +41,12 @@ struct SettingsContent: View {
                               text: String(format: "%.1f %@", settings.closeDelay, L("sn", "s")))
                     toggleRow(L("Aşağı kaydırma / çift tıklama ekran görüntüsü açsın", "Swipe down / double-click opens Screenshot"),
                               isOn: $settings.swipeOpensScreenshot)
+                    row(L("Çentiği göster", "Show the notch on")) {
+                        FlatSegmented(options: [(AppSettings.ScreenMode.internalDisplay, L("Dahili", "Built-in")),
+                                                (.followMouse, L("Fare", "Mouse")),
+                                                (.allDisplays, L("Hepsi", "All"))],
+                                      selection: $settings.screenMode)
+                    }
                     row(L("Çentiksiz ekranda", "On screens without a notch")) {
                         FlatSegmented(options: [(AppSettings.NotchlessMode.always, L("Hep göster", "Always")),
                                                 (.onHover, L("Üzerindeyken", "On hover")),
