@@ -113,7 +113,7 @@ final class NotchViewModel: ObservableObject {
     /// Kapalı çentikte kısa süre gösterilen bildirim.
     @Published private(set) var peek: Peek?
     /// Spotify'da çalan şarkı; kapalı çentiğin sağında küçük gösterilir.
-    @Published var nowPlaying: SpotifyTrack?
+    @Published var nowPlaying: MediaTrack?
     /// Zamanlayıcı çalışıyor mu (kapalı çentiğin solunda geri sayım şeridi).
     @Published var timerActive = false
     /// Panelin üzerine dosya sürükleniyor.
@@ -248,7 +248,7 @@ final class NotchViewModel: ObservableObject {
             if tick % 2 == 0 { AppLauncher.shared.refreshRunning() }
         case .media:
             // Arada bir eşitlenir (Spotify'dan sarma bildirim yayınlamaz); diğer saniyelerde yerelde ilerler.
-            if tick % 10 == 0 { SpotifyController.shared.refresh() } else { SpotifyController.shared.advance() }
+            if tick % 10 == 0 { MediaCenter.shared.refresh() } else { MediaCenter.shared.active.advance() }
         case .controls:
             if tick % 2 == 0 {
                 AudioController.shared.refresh()

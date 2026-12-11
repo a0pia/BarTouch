@@ -17,7 +17,7 @@ struct SpotifyTests {
     }
 
     @Test func keepsArtworkAndVolumeOnlyForTheSameSong() {
-        let previous = SpotifyTrack(name: "Song", artist: "Band", artworkURL: URL(string: "https://x/a.jpg"),
+        let previous = MediaTrack(name: "Song", artist: "Band", artworkURL: URL(string: "https://x/a.jpg"),
                                     position: 0, duration: 200, isPlaying: false, volume: 70)
         #expect(SpotifyController.track(from: info, previous: previous)?.artworkURL == previous.artworkURL)
         var other = info
