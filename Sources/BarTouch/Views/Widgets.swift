@@ -77,13 +77,14 @@ struct ClockWidget: View {
 // MARK: - Pil
 
 struct BatteryInfo: Equatable {
-    var level: Int = 100
+    var level: Int
     var isCharging = false
 
-    static func read() -> BatteryInfo {
+    /// Pili olmayan Mac'lerde (mini, iMac, Studio) nil.
+    static func read() -> BatteryInfo? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else {
-            return BatteryInfo()
+            return nil
         }
         for source in list {
             guard let desc = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
@@ -92,7 +93,7 @@ struct BatteryInfo: Equatable {
             let charging = (desc[kIOPSIsChargingKey] as? Bool) ?? false
             return BatteryInfo(level: current * 100 / max, isCharging: charging)
         }
-        return BatteryInfo()
+        return nil
     }
 
     var symbol: String {
@@ -131,39 +132,15 @@ struct BatteryBadge: View {
     @ObservedObject private var battery = BatteryMonitor.shared
 
     var body: some View {
-        let info = battery.info
-        HStack(spacing: 4) {
-            Text("%\(info.level)").font(.system(size: 11, weight: .medium)).monospacedDigit()
-                .contentTransition(.numericText(value: Double(info.level)))
-            Image(systemName: info.symbol).foregroundStyle(info.tint)
-                .breathing(isActive: info.isCharging)
-        }
-        .foregroundStyle(.secondary)
-    }
-}
-
-struct BatteryWidget: View {
-    @ObservedObject private var battery = BatteryMonitor.shared
-
-    var body: some View {
-        let info = battery.info
-        WidgetCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: info.symbol)
-                    .font(.system(size: 26))
-                    .foregroundStyle(info.tint)
-                    .breathing(isActive: info.isCharging)
-                Text("%\(info.level)")
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
+        if let info = battery.info {
+            HStack(spacing: 4) {
+                Text(percentText(info.level)).font(.system(size: 11, weight: .medium)).monospacedDigit()
                     .contentTransition(.numericText(value: Double(info.level)))
-                Text(info.isCharging ? L("Şarj oluyor", "Charging") : L("Pil", "Battery"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                Image(systemName: info.symbol).foregroundStyle(info.tint)
+                    .breathing(isActive: info.isCharging)
             }
-            .animation(.liquid, value: info)
+            .foregroundStyle(.secondary)
         }
-        .frame(width: 110)
     }
 }
 

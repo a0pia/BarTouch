@@ -52,7 +52,7 @@ struct SettingsContent: View {
                         }
                     }
                     sliderRow(L("Panel opaklığı", "Panel opacity"), value: $settings.panelOpacity, range: 0.5...1,
-                              text: L("%\(Int((settings.panelOpacity * 100).rounded()))", "\(Int((settings.panelOpacity * 100).rounded()))%"))
+                              text: percentText(Int((settings.panelOpacity * 100).rounded())))
                     row(L("Animasyonlar", "Animations")) {
                         FlatSegmented(options: [(AppSettings.MotionLevel.full, L("Tam", "Full")),
                                                 (.reduced, L("Sade", "Reduced")),

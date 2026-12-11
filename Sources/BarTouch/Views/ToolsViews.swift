@@ -158,7 +158,7 @@ private struct SystemStatsCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer(minLength: 2)
-                Text(L("%\(Int((value * 100).rounded()))", "\(Int((value * 100).rounded()))%"))
+                Text(percentText(Int((value * 100).rounded())))
                     .font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
                     .contentTransition(.numericText(value: value))
                     .animation(.snappy, value: value)

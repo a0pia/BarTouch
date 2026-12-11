@@ -23,7 +23,7 @@ private struct VolumeCard: View {
                 HStack {
                     Label(L("Ses", "Volume"), systemImage: "speaker.wave.2").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                     Spacer()
-                    Text("%\(Int((audio.volume * 100).rounded()))")
+                    Text(percentText(Int((audio.volume * 100).rounded())))
                         .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                         .contentTransition(.numericText(value: Double(audio.volume)))
                         .animation(.snappy, value: audio.volume)
@@ -100,7 +100,7 @@ private struct KeyboardCard: View {
                     HStack {
                         Label(L("Klavye ışığı", "Keyboard light"), systemImage: "light.max").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                         Spacer()
-                        Text("%\(Int((keyboard.brightness * 100).rounded()))")
+                        Text(percentText(Int((keyboard.brightness * 100).rounded())))
                             .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                             .contentTransition(.numericText(value: Double(keyboard.brightness)))
                             .animation(.snappy, value: keyboard.brightness)

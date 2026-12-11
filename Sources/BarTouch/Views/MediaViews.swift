@@ -158,7 +158,7 @@ private struct SpotifyCard: View {
                         Slider(value: Binding(get: { Double(t.volume) }, set: { spotify.setVolume(Int($0)) }), in: 0...100)
                             .controlSize(.mini)
                             .tint(green)
-                            .help(L("Spotify ses seviyesi: %\(t.volume)", "Spotify volume: \(t.volume)%"))
+                            .help(L("Spotify ses seviyesi: ", "Spotify volume: ") + percentText(t.volume))
                     }
                 }
                 .animation(.liquid, value: t.name)
