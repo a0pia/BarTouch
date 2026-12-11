@@ -51,9 +51,18 @@ struct SettingsContent: View {
                               isOn: $settings.disabledInFullScreen)
                     toggleRow(L("Girişte başlat", "Launch at login"),
                               isOn: Binding(get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 }))
-                    if let error = settings.loginError {
+                    if let error = settings.lastError {
                         Text(error).font(.system(size: 10)).foregroundStyle(.orange)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }
+                }
+
+                section(L("Yedek", "Backup"), footer: L("İçe aktarınca BarTouch yeniden başlar.", "BarTouch restarts after importing.")) {
+                    row(L("Ayarları dosyaya aktar", "Export settings to a file")) {
+                        Button(L("Dışa aktar", "Export")) { settings.exportToFile() }.buttonStyle(FlatButtonStyle())
+                    }
+                    row(L("Ayarları dosyadan al", "Import settings from a file")) {
+                        Button(L("İçe aktar", "Import")) { settings.importFromFile() }.buttonStyle(FlatButtonStyle())
                     }
                 }
 
