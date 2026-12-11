@@ -297,8 +297,12 @@ final class ClipboardHistory: ObservableObject {
             item.imageData = nil
             return item
         }
-        guard let data = try? JSONEncoder().encode(stored),
-              (try? data.write(to: url, options: .atomic)) != nil else { return }
+        do {
+            try JSONEncoder().encode(stored).write(to: url, options: .atomic)
+        } catch {
+            Log.clipboard.error("Geçmiş yazılamadı: \(error.localizedDescription, privacy: .public)")
+            return
+        }
         try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         for name in (try? files.contentsOfDirectory(atPath: clips.path)) ?? [] where !kept.contains(name) {
             try? files.removeItem(at: clips.appendingPathComponent(name))

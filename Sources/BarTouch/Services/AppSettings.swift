@@ -249,6 +249,7 @@ final class AppSettings: ObservableObject {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
                 loginError = error.localizedDescription
+                Log.system.error("Girişte başlatma ayarlanamadı: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
