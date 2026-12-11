@@ -193,12 +193,13 @@ private struct ExpandedContent: View {
     var body: some View {
         VStack(spacing: 10) {
             // Üst şerit: sekmeler fiziksel çentiğin iki yanına bölünür, böylece hiçbiri kameranın altında kalmaz.
-            let tabs = vm.visibleTabs
+            let split = NotchViewModel.splitTabs(vm.visibleTabs, selected: vm.tab, limit: 10)
+            let tabs = split.bar
             // Sol tarafta sağdakinden bir fazla sekme olabilir; sağda pil, ayarlar ve çıkış düğmeleri de var.
             let leftTabs = Array(tabs.prefix((tabs.count + 1) / 2)), rightTabs = Array(tabs.dropFirst((tabs.count + 1) / 2))
             // Her yanın genişliği çentiğe göre hesaplanır; düğmeler sığmazsa küçülür.
             let side = max(0, (vm.openSize.width - 60 - vm.notchSize.width) / 2 - 6)
-            let trailingControls: CGFloat = 112
+            let trailingControls: CGFloat = split.overflow.isEmpty ? 112 : 134
             let tabWidth = max(18, min(30, min(side / CGFloat(max(leftTabs.count, 1)),
                                                (side - trailingControls) / CGFloat(max(rightTabs.count, 1))) - 2))
             HStack(spacing: 0) {
@@ -213,6 +214,19 @@ private struct ExpandedContent: View {
                 HStack(spacing: 2) {
                     ForEach(Array(rightTabs.enumerated()), id: \.element) { index, tab in
                         tabButton(tab, width: tabWidth).staggeredAppear(leftTabs.count + index, step: 0.035)
+                    }
+                    if !split.overflow.isEmpty {
+                        Menu {
+                            ForEach(split.overflow, id: \.self) { tab in
+                                Button { withAnimation(.liquid) { vm.tab = tab } } label: { Label(tab.title, systemImage: tab.symbol) }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
+                                .frame(width: 22, height: vm.notchSize.height)
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .help(L("Diğer sekmeler", "More tabs"))
+                        .accessibilityLabel(L("Diğer sekmeler", "More tabs"))
                     }
                     Spacer(minLength: 4)
                     BatteryBadge()

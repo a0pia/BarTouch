@@ -27,3 +27,28 @@ struct NotchlessModeTests {
         #expect(hides(.hidden))
     }
 }
+
+@MainActor
+struct TabOverflowTests {
+    typealias Tab = NotchViewModel.Tab
+
+    @Test func fewTabsAllFitInTheBar() {
+        let split = NotchViewModel.splitTabs(Array(Tab.allCases.prefix(10)), selected: .home, limit: 10)
+        #expect(split.bar.count == 10)
+        #expect(split.overflow.isEmpty)
+    }
+
+    @Test func extraTabsMoveToTheMenu() {
+        let split = NotchViewModel.splitTabs(Tab.allCases, selected: .home, limit: 10)
+        #expect(split.bar.count == 9)
+        #expect(split.overflow.count == 2)
+        #expect(split.bar + split.overflow == Tab.allCases)
+    }
+
+    @Test func theSelectedTabAlwaysStaysInTheBar() {
+        let split = NotchViewModel.splitTabs(Tab.allCases, selected: .bluetooth, limit: 10)
+        #expect(split.bar.contains(.bluetooth))
+        #expect(split.bar.count == 9)
+        #expect(Set(split.bar + split.overflow) == Set(Tab.allCases))
+    }
+}
