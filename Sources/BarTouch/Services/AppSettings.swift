@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import os
 
 /// Uygulama dili. "system" macOS'un tercih ettiği dili izler (Türkçe değilse İngilizce).
 enum AppLanguage: String, CaseIterable, Identifiable {
@@ -131,13 +132,21 @@ final class AppSettings: ObservableObject {
     private let defaults = UserDefaults.standard
 
     /// `L(...)` her çizimde çağrıldığı için ana aktörden bağımsız, hızlı okunur kopya.
-    nonisolated(unsafe) static var currentLanguage: AppLanguage = {
+    nonisolated private static let currentValues = OSAllocatedUnfairLock(initialState: (
         // Varsayılan dil İngilizce; Türkçe (ya da sistem dili) ayarlardan seçilir.
-        AppLanguage(rawValue: UserDefaults.standard.string(forKey: "settings.language") ?? "")?.resolved ?? AppLanguage.en
-    }()
+        language: AppLanguage(rawValue: UserDefaults.standard.string(forKey: "settings.language") ?? "")?.resolved ?? AppLanguage.en,
+        theme: AppTheme(rawValue: UserDefaults.standard.string(forKey: "settings.theme") ?? "") ?? .blue
+    ))
 
-    nonisolated(unsafe) static var currentTheme: AppTheme =
-        AppTheme(rawValue: UserDefaults.standard.string(forKey: "settings.theme") ?? "") ?? .blue
+    nonisolated static var currentLanguage: AppLanguage {
+        get { currentValues.withLock { $0.language } }
+        set { currentValues.withLock { $0.language = newValue } }
+    }
+
+    nonisolated static var currentTheme: AppTheme {
+        get { currentValues.withLock { $0.theme } }
+        set { currentValues.withLock { $0.theme = newValue } }
+    }
 
     @Published var theme: AppTheme {
         didSet {

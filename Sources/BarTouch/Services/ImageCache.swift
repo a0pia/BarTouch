@@ -59,7 +59,7 @@ enum ImageCache {
 
     /// Dosyanın Quick Look küçük resmi (görsel, PDF, video, belge içeriği). Henüz hazır değilse nil döner,
     /// arka planda üretir ve hazır olunca `onReady` çağrılır.
-    static func preview(forPath path: String, size: CGFloat, onReady: @escaping @MainActor () -> Void) -> NSImage? {
+    static func preview(forPath path: String, size: CGFloat, onReady: @escaping @MainActor @Sendable () -> Void) -> NSImage? {
         let key = "\(path)-\(Int(size))"
         if let cached = previews.object(forKey: key as NSString) { return cached }
         guard !failedPreviews.contains(key), !pendingPreviews.contains(key) else { return nil }

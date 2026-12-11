@@ -1,4 +1,4 @@
-import SwiftUI
+@preconcurrency import SwiftUI
 
 // Bu makinede @State makrosu derlenmediği için küçük görünüm durumları ObservableObject ile tutulur.
 final class ViewFlag: ObservableObject {
@@ -61,7 +61,7 @@ private struct JellyValues {
 }
 
 /// Tetikleyici değiştiğinde öğeyi bir damla gibi yatayda esnetip dikeyde sıkıştırır.
-private struct Jelly<Trigger: Equatable>: ViewModifier {
+private struct Jelly<Trigger: Equatable & SendableMetatype>: ViewModifier {
     let trigger: Trigger
     var amount: Double
     @ObservedObject private var motion = MotionPolicy.shared
@@ -86,7 +86,7 @@ private struct Jelly<Trigger: Equatable>: ViewModifier {
 }
 
 extension View {
-    func jelly<T: Equatable>(trigger: T, amount: Double = 1) -> some View {
+    func jelly<T: Equatable & SendableMetatype>(trigger: T, amount: Double = 1) -> some View {
         modifier(Jelly(trigger: trigger, amount: amount))
     }
 }

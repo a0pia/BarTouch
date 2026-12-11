@@ -43,7 +43,7 @@ final class SpotifyController: ObservableObject {
             forName: Notification.Name("com.spotify.client.PlaybackStateChanged"),
             object: nil, queue: .main
         ) { note in
-            let info = note.userInfo
+            nonisolated(unsafe) let info = note.userInfo
             MainActor.assumeIsolated { SpotifyController.shared.playbackChanged(info) }
         }
         // Açılış ve kapanış yoklama yerine çalışma alanı bildirimleriyle izlenir.
