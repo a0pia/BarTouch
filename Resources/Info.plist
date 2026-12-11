@@ -13,7 +13,7 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>BarTouch sends commands to Spotify and System Events to control playback and dark mode.</string>
+    <key>NSAppleEventsUsageDescription</key><string>BarTouch sends commands to Spotify, System Events and Finder to control playback, dark mode and desktop icons.</string>
     <key>NSCameraUsageDescription</key><string>BarTouch shows a camera preview while the Mirror tab is open.</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
     <key>NSCalendarsUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
