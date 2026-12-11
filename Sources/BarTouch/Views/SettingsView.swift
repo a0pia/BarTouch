@@ -50,6 +50,10 @@ struct SettingsContent: View {
                               isOn: $settings.disabledInFullScreen)
                     toggleRow(L("Girişte başlat", "Launch at login"),
                               isOn: Binding(get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 }))
+                    if let error = settings.loginError {
+                        Text(error).font(.system(size: 10)).foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }
                 }
 
                 section(L("Görünüm", "Appearance")) {

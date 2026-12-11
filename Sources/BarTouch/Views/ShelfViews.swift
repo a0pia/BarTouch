@@ -94,6 +94,7 @@ struct ShelfTab: View {
             Image(systemName: symbol).font(.system(size: 11)).frame(width: 20, height: 16)
         }
         .buttonStyle(.bouncy).foregroundStyle(.secondary).help(help)
+        .accessibilityLabel(help)
     }
 }
 

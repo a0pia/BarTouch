@@ -335,6 +335,8 @@ private struct TabButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.bouncy)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .hoverLift(1.12)
         .help(tab.title)
     }

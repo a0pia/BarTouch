@@ -1,12 +1,10 @@
 import SwiftUI
 import AVFoundation
-import ServiceManagement
 import UniformTypeIdentifiers
 
 /// Gömülü canlı duvar kağıdını yönetir: video seçme, duraklatma, pil ve girişte başlatma ayarları.
 struct WallpaperTab: View {
     @ObservedObject private var wallpaper = WallpaperController.shared
-    @StateObject private var loginRefresh = ViewFlag()
 
     var body: some View {
         HStack(spacing: 10) {
@@ -22,9 +20,8 @@ struct WallpaperTab: View {
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         // Kapatınca video tamamen kaldırılır ve normal duvar kağıdına dönülür.
-                        Toggle(L("Açık", "On"), isOn: Binding(
-                            get: { wallpaper.isEnabled }, set: { wallpaper.isEnabled = $0 }))
-                            .labelsHidden()
+                        FlatToggle(isOn: Binding(get: { wallpaper.isEnabled }, set: { wallpaper.isEnabled = $0 }))
+                            .accessibilityLabel(L("Canlı duvar kağıdı", "Live wallpaper"))
                             .help(wallpaper.isEnabled ? L("Kapat: normal duvar kağıdına dön", "Turn off: return to normal wallpaper") : L("Canlı duvar kağıdını aç", "Turn on live wallpaper"))
                     }
 
@@ -46,18 +43,12 @@ struct WallpaperTab: View {
                     Spacer(minLength: 0)
 
                     Group {
-                        Toggle(L("Pildeyken duraklat", "Pause on battery"), isOn: Binding(
+                        LabeledToggle(L("Pildeyken duraklat", "Pause on battery"), isOn: Binding(
                             get: { wallpaper.pauseOnBattery }, set: { wallpaper.pauseOnBattery = $0 }))
-                        Toggle(L("Girişte başlat", "Launch at login"), isOn: Binding(
-                            get: { _ = loginRefresh.on; return SMAppService.mainApp.status == .enabled },
-                            set: { setLaunchAtLogin($0) }))
-                            .help(L("BarTouch'ı girişte başlat", "Open BarTouch at login"))
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
                 .font(.system(size: 11))
                 .animation(.liquidSnappy, value: wallpaper.videoURL)
                 .animation(.liquidSnappy, value: wallpaper.isPlaying)
@@ -170,18 +161,6 @@ struct WallpaperTab: View {
                 wallpaper.isEnabled = true
             }
         }
-    }
-
-    private func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            let alert = NSAlert(error: error)
-            alert.messageText = L("Girişte başlatma ayarlanamadı", "Couldn’t set launch at login")
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
-        }
-        loginRefresh.on.toggle()
     }
 }
 

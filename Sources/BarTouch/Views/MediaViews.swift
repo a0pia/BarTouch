@@ -12,6 +12,8 @@ struct MediaTab: View {
 
 struct IconButton: View {
     let symbol: String
+    /// VoiceOver'ın okuduğu ad.
+    let label: String
     var size: CGFloat = 15
     let action: () -> Void
 
@@ -26,6 +28,7 @@ struct IconButton: View {
         .buttonStyle(.bouncy)
         .hoverLift(1.15)
         .animation(.liquidSnappy, value: symbol)
+        .accessibilityLabel(label)
     }
 }
 
@@ -120,9 +123,10 @@ private struct SpotifyCard: View {
                                 EqualizerBars(isPlaying: t.isPlaying, color: green)
                                 Spacer(minLength: 4)
                                 // Kapalı çentikteki şarkı şeridini aç/kapat.
-                                Toggle(L("Çentikte göster", "Show in notch"), isOn: $showsBar)
-                                    .toggleStyle(.switch).controlSize(.mini).tint(green)
+                                Text(L("Çentikte göster", "Show in notch"))
                                     .font(.system(size: 9)).foregroundStyle(.secondary)
+                                FlatToggle(isOn: $showsBar)
+                                    .accessibilityLabel(L("Çentikte göster", "Show in notch"))
                                     .help(L("Panel kapalıyken şarkıyı çentiğin yanında göster", "Show the current song next to the notch when the panel is closed"))
                             }
                             Text(t.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
@@ -148,16 +152,15 @@ private struct SpotifyCard: View {
                     }
 
                     HStack(spacing: 2) {
-                        IconButton(symbol: "backward.fill", size: 13) { spotify.previous() }
-                        IconButton(symbol: t.isPlaying ? "pause.fill" : "play.fill", size: 18) { spotify.playPause() }
-                        IconButton(symbol: "forward.fill", size: 13) { spotify.next() }
+                        IconButton(symbol: "backward.fill", label: L("Önceki şarkı", "Previous track"), size: 13) { spotify.previous() }
+                        IconButton(symbol: t.isPlaying ? "pause.fill" : "play.fill", label: t.isPlaying ? L("Duraklat", "Pause") : L("Oynat", "Play"), size: 18) { spotify.playPause() }
+                        IconButton(symbol: "forward.fill", label: L("Sonraki şarkı", "Next track"), size: 13) { spotify.next() }
 
                         Image(systemName: t.volume == 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
                             .font(.system(size: 10)).foregroundStyle(.secondary)
                             .padding(.leading, 6)
-                        Slider(value: Binding(get: { Double(t.volume) }, set: { spotify.setVolume(Int($0)) }), in: 0...100)
-                            .controlSize(.mini)
-                            .tint(green)
+                        FlatSlider(value: Binding(get: { Double(t.volume) }, set: { spotify.setVolume(Int($0)) }),
+                                   range: 0...100, step: 1, tint: green, label: L("Spotify ses seviyesi", "Spotify volume"))
                             .help(L("Spotify ses seviyesi: ", "Spotify volume: ") + percentText(t.volume))
                     }
                 }

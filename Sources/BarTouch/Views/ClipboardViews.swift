@@ -89,6 +89,7 @@ private struct ClipRow: View {
                         .contentShape(Rectangle())
                 }
                 .help(item.isPinned ? L("Sabitlemeyi kaldır", "Unpin") : L("Sabitle", "Pin"))
+                .accessibilityLabel(item.isPinned ? L("Sabitlemeyi kaldır", "Unpin") : L("Sabitle", "Pin"))
                 Button {
                     // Gizlerken içerik hemen kapansın; görmek için fare çıkıp tekrar gelmeli.
                     if !item.isSecret { revealArmed.on = false }
@@ -101,12 +102,14 @@ private struct ClipRow: View {
                         .contentShape(Rectangle())
                 }
                 .help(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle (görmek için üzerine gelin; yeniden başlatınca silinir)", "Hide (hover to reveal; removed on restart)"))
+                .accessibilityLabel(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle", "Hide"))
                 Button { history.remove(item) } label: {
                     Image(systemName: "xmark").foregroundStyle(.secondary)
                         .frame(width: 18, height: 15)
                         .contentShape(Rectangle())
                 }
                 .help(L("Sil", "Delete"))
+                .accessibilityLabel(L("Sil", "Delete"))
             }
             .buttonStyle(.plain)
             .font(.system(size: 10, weight: .semibold))
