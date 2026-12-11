@@ -148,6 +148,14 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
+    /// Üst şeride sığmayan sekmeler "⋯" menüsüne gider; seçili sekme her zaman şeritte kalır.
+    static func splitTabs(_ tabs: [Tab], selected: Tab, limit: Int) -> (bar: [Tab], overflow: [Tab]) {
+        guard tabs.count > limit else { return (tabs, []) }
+        var bar = Array(tabs.prefix(limit - 1))
+        if !bar.contains(selected), tabs.contains(selected) { bar[bar.count - 1] = selected }
+        return (bar, tabs.filter { !bar.contains($0) })
+    }
+
     /// Ayarlarda gizlenmemiş sekmeler (en az biri her zaman görünür).
     var visibleTabs: [Tab] {
         let tabs = Tab.allCases.filter { !settings.hiddenTabs.contains($0.rawValue) }
