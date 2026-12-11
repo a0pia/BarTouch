@@ -1,0 +1,10 @@
+name: build
+on: [push, pull_request]
+jobs:
+  build:
+    # The sources need Swift 6.2 or newer.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build -c release
+      - run: swift test
