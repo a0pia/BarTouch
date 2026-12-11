@@ -125,22 +125,36 @@ final class SystemStats: ObservableObject {
         memory = min(1, used / memoryTotal)
     }
 
-    private func sampleNetwork(_ now: Date) {
+    /// Döngü arabirimi dışındaki toplam bayt sayaçları. `getifaddrs` 32 bit sayaç verip 4 GB'ta
+    /// taştığı için yönlendirme tablosundan 64 bit `if_data64` okunur.
+    nonisolated static func networkTotals() -> (rx: UInt64, tx: UInt64)? {
+        var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+        var length = 0
+        guard sysctl(&mib, u_int(mib.count), nil, &length, nil, 0) == 0, length > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: length)
+        guard sysctl(&mib, u_int(mib.count), &buffer, &length, nil, 0) == 0 else { return nil }
         var rx: UInt64 = 0, tx: UInt64 = 0
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return }
-        defer { freeifaddrs(list) }
-        var cursor: UnsafeMutablePointer<ifaddrs>? = first
-        while let ifa = cursor {
-            defer { cursor = ifa.pointee.ifa_next }
-            guard let addr = ifa.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_LINK),
-                  let data = ifa.pointee.ifa_data else { continue }
-            let name = String(cString: ifa.pointee.ifa_name)
-            guard !name.hasPrefix("lo") else { continue }
-            let stats = data.assumingMemoryBound(to: if_data.self).pointee
-            rx += UInt64(stats.ifi_ibytes)
-            tx += UInt64(stats.ifi_obytes)
+        buffer.withUnsafeBytes { raw in
+            var offset = 0
+            while offset + MemoryLayout<if_msghdr>.size <= length {
+                let header = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)
+                guard header.ifm_msglen > 0 else { break }
+                // RTM_IFINFO2
+                if header.ifm_type == 0x12, offset + MemoryLayout<if_msghdr2>.size <= length {
+                    let info = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
+                    if info.ifm_flags & IFF_LOOPBACK == 0 {
+                        rx += info.ifm_data.ifi_ibytes
+                        tx += info.ifm_data.ifi_obytes
+                    }
+                }
+                offset += Int(header.ifm_msglen)
+            }
         }
+        return (rx, tx)
+    }
+
+    private func sampleNetwork(_ now: Date) {
+        guard let (rx, tx) = Self.networkTotals() else { return }
         if let last = lastNet, rx >= last.rx, tx >= last.tx {
             let dt = max(0.1, now.timeIntervalSince(last.date))
             download = Double(rx - last.rx) / dt

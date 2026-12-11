@@ -66,12 +66,22 @@ struct ClockWidget: View {
 
     /// Uygulama dili 12 saat biçimi kullanıyorsa "AM"/"PM", kullanmıyorsa nil.
     private static func dayPeriod(_ date: Date) -> String? {
-        let pattern = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: appLocale) ?? ""
-        guard pattern.contains("a") else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = appLocale
-        return Calendar.current.component(.hour, from: date) < 12 ? formatter.amSymbol : formatter.pmSymbol
+        let id = appLocale.identifier
+        let symbols: (am: String, pm: String)?
+        if let cached = periodCache[id] {
+            symbols = cached
+        } else {
+            let pattern = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: appLocale) ?? ""
+            let formatter = DateFormatter()
+            formatter.locale = appLocale
+            symbols = pattern.contains("a") ? (formatter.amSymbol, formatter.pmSymbol) : nil
+            periodCache[id] = .some(symbols)
+        }
+        guard let symbols else { return nil }
+        return Calendar.current.component(.hour, from: date) < 12 ? symbols.am : symbols.pm
     }
+
+    private static var periodCache: [String: (am: String, pm: String)?] = [:]
 }
 
 // MARK: - Pil
@@ -113,20 +123,24 @@ struct BatteryInfo: Equatable {
     }
 }
 
-/// Pil durumunu 30 sn'de bir okuyup tüm görünümlerle paylaşır.
+/// Pil durumunu güç kaynağı değişince okuyup tüm görünümlerle paylaşır.
 @MainActor
 final class BatteryMonitor: ObservableObject {
     static let shared = BatteryMonitor()
 
     @Published private(set) var info = BatteryInfo.read()
-    private var timer: Timer?
 
     private init() {
-        let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.info = .read() }
+        if let source = IOPSNotificationCreateRunLoopSource({ _ in
+            MainActor.assumeIsolated { BatteryMonitor.shared.update() }
+        }, nil)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+    }
+
+    private func update() {
+        let new = BatteryInfo.read()
+        if new != info { info = new }
     }
 }
 

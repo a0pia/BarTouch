@@ -83,7 +83,14 @@ enum ImageCache {
 
     /// Dosyayı varsayılan olarak açan uygulamanın simgesi (ör. Excel, Önizleme).
     static func defaultAppIcon(forPath path: String) -> NSImage? {
-        guard let app = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: path)) else { return nil }
-        return icon(forPath: app.path)
+        // LaunchServices sorgusu eşzamanlı; uzantı başına bir kez yapılır.
+        let ext = (path as NSString).pathExtension.lowercased()
+        let key = ext.isEmpty ? path : ext
+        if let cached = defaultApps[key] { return cached.map { icon(forPath: $0) } }
+        let app = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: path))?.path
+        defaultApps[key] = .some(app)
+        return app.map { icon(forPath: $0) }
     }
+
+    private static var defaultApps: [String: String?] = [:]
 }

@@ -37,6 +37,9 @@ final class CalendarService: ObservableObject {
     /// Aylık görünüm için gün başı → o günkü etkinliklerin renkleri.
     @Published private(set) var dayMarks: [Date: [Color]] = [:]
 
+    /// Her yenilemede artar; görünümler önbelleklerini buna göre tazeler.
+    @Published private(set) var revision = 0
+
     var onAlert: ((CalendarAlert) -> Void)?
 
     private let store = EKEventStore()
@@ -53,6 +56,13 @@ final class CalendarService: ObservableObject {
         started = true
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
             MainActor.assumeIsolated { CalendarService.shared.refresh() }
+        }
+        // Gece yarısı (ay geçişi dahil) görünen ay ve "bugün" hemen güncellensin.
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                CalendarService.shared.showMonth(offset: 0)
+                CalendarService.shared.refresh()
+            }
         }
         refresh()
         let t = Timer(timeInterval: 30, repeats: true) { _ in
@@ -104,6 +114,9 @@ final class CalendarService: ObservableObject {
             }
         let list = Array(found)
         if list != events { events = list }
+        revision += 1
+        // Başlamış etkinliklerin uyarı kaydı birikmesin.
+        alerted.formIntersection(list.filter { $0.start > now }.map(\.id))
         loadMonthMarks()
         checkAlerts()
     }

@@ -42,6 +42,7 @@ struct ShelfTab: View {
                 .animation(.liquidSnappy, value: isTargeted)
                 .allowsHitTesting(false)
         }
+        .onAppear { shelf.refreshExistence() }
     }
 
     private var tiles: some View {
@@ -104,9 +105,9 @@ private struct ShelfTile: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            ShelfThumbnail(path: item.path)
+            ShelfThumbnail(path: item.path, isBundleOrFolder: shelf.directories.contains(item.path))
                 .frame(width: 50, height: 46)
-                .opacity(item.exists ? 1 : 0.35)
+                .opacity(shelf.missing.contains(item.path) ? 0.35 : 1)
             Text(item.name)
                 .font(.system(size: 10)).lineLimit(2).multilineTextAlignment(.center)
                 .truncationMode(.middle)
@@ -149,13 +150,10 @@ private struct ShelfTile: View {
 /// uygulamanın logosu ve altta uzantı etiketi. Böylece dosyanın ne olduğu bir bakışta anlaşılır.
 private struct ShelfThumbnail: View {
     let path: String
+    let isBundleOrFolder: Bool
     @StateObject private var refresh = ViewFlag()
 
     private var ext: String { (path as NSString).pathExtension.uppercased() }
-    private var isBundleOrFolder: Bool {
-        var isDir: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
-    }
 
     var body: some View {
         // `refresh` önizleme hazır olunca görünümü yeniden çizdirmek için okunur.
