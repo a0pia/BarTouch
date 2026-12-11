@@ -11,15 +11,17 @@ struct ClipItem: Identifiable, Codable, Equatable {
     /// Diskteki görselin dosya adı; yalnızca kayıtta kullanılır.
     var imageFile: String?
     var filePaths: [String]?
+    /// Biçimli metin (RTF/HTML); geri kopyalanırken düz metinle birlikte yazılır. Anahtar: pano türü.
+    var rich: [String: Data]?
     var date: Date
     var isPinned = false
     /// Gizli işaretlenen öğe (şifre vb.) üzerine gelinene kadar bulanık gösterilir.
     var isSecret = false
 
     init(id: UUID, kind: Kind, text: String? = nil, imageData: Data? = nil, filePaths: [String]? = nil,
-         date: Date, isPinned: Bool = false, isSecret: Bool = false) {
+         rich: [String: Data]? = nil, date: Date, isPinned: Bool = false, isSecret: Bool = false) {
         self.id = id; self.kind = kind; self.text = text; self.imageData = imageData
-        self.filePaths = filePaths; self.date = date; self.isPinned = isPinned; self.isSecret = isSecret
+        self.filePaths = filePaths; self.rich = rich; self.date = date; self.isPinned = isPinned; self.isSecret = isSecret
     }
 
     // Yeni alanlar eklendikçe eski kayıtlar da açılabilsin diye bayraklar isteğe bağlı okunur.
@@ -31,6 +33,7 @@ struct ClipItem: Identifiable, Codable, Equatable {
         imageData = try c.decodeIfPresent(Data.self, forKey: .imageData)
         imageFile = try c.decodeIfPresent(String.self, forKey: .imageFile)
         filePaths = try c.decodeIfPresent([String].self, forKey: .filePaths)
+        rich = try c.decodeIfPresent([String: Data].self, forKey: .rich)
         date = try c.decode(Date.self, forKey: .date)
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         isSecret = try c.decodeIfPresent(Bool.self, forKey: .isSecret) ?? false
@@ -150,6 +153,36 @@ final class ClipboardHistory: ObservableObject {
         }
     }
 
+    /// Panel kapandıktan hemen sonra öndeki uygulamaya ⌘V gönderir.
+    static func pasteIntoFrontApp() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            let source = CGEventSource(stateID: .combinedSessionState)
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)
+                event?.flags = .maskCommand
+                event?.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
+    /// Biçimli metin türleri (RTF, HTML); çok büyük olanlar geçmişi şişirmesin diye atlanır.
+    static func richTypes(on pasteboard: NSPasteboard) -> [String: Data] {
+        var found: [String: Data] = [:]
+        for type in [NSPasteboard.PasteboardType.rtf, .html] {
+            if let data = pasteboard.data(forType: type), data.count < 512_000 { found[type.rawValue] = data }
+        }
+        return found
+    }
+
+    /// Arama kutusu: metin, dosya adları ve yollar üzerinde büyük/küçük harfe bakmadan.
+    static func filter(_ items: [ClipItem], query: String) -> [ClipItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return items }
+        return items.filter { item in
+            ([item.text] + (item.filePaths ?? []).map { Optional($0) }).contains { $0?.localizedCaseInsensitiveContains(q) == true }
+        }
+    }
+
     /// Büyük görsellerin çözülüp küçültülmesi ana iş parçacığını ve çentik animasyonlarını tıkamasın.
     private func readImage() {
         guard let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
@@ -170,7 +203,7 @@ final class ClipboardHistory: ObservableObject {
         }
         if let text = pasteboard.string(forType: .string),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return ClipItem(id: UUID(), kind: .text, text: text, date: .now)
+            return ClipItem(id: UUID(), kind: .text, text: text, rich: Self.richTypes(on: pasteboard), date: .now)
         }
         return nil
     }
@@ -205,6 +238,7 @@ final class ClipboardHistory: ObservableObject {
         switch item.kind {
         case .text:
             pasteboard.setString(item.text ?? "", forType: .string)
+            for (type, data) in item.rich ?? [:] { pasteboard.setData(data, forType: NSPasteboard.PasteboardType(type)) }
         case .image:
             if let data = item.imageData, let image = NSImage(data: data) { pasteboard.writeObjects([image]) }
         case .file:
@@ -213,7 +247,7 @@ final class ClipboardHistory: ObservableObject {
         // Kendi yazdığımız değişikliği yeni öğe sanmasın.
         lastChangeCount = pasteboard.changeCount
         insert(ClipItem(id: item.id, kind: item.kind, text: item.text, imageData: item.imageData,
-                        filePaths: item.filePaths, date: .now, isPinned: item.isPinned, isSecret: item.isSecret))
+                        filePaths: item.filePaths, rich: item.rich, date: .now, isPinned: item.isPinned, isSecret: item.isSecret))
 
         justCopiedID = item.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in

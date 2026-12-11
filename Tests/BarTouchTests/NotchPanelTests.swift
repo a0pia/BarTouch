@@ -14,6 +14,11 @@ struct NotchPanelTests {
         #expect(NotchPanel.isTextInput(text))
         #expect(NotchPanel.isTextInput(child))
         #expect(!NotchPanel.isTextInput(NSButton()))
+        let field = NSTextField()
+        field.isEditable = false
+        #expect(!NotchPanel.isTextInput(field))
+        field.isEditable = true
+        #expect(NotchPanel.isTextInput(field))
         #expect(!NotchPanel.isTextInput(nil))
     }
 }

@@ -148,6 +148,19 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
+    func cycleTab(by offset: Int) {
+        let tabs = visibleTabs
+        let i = tabs.firstIndex(of: tab) ?? 0
+        withAnimation(.liquid) { tab = tabs[(i + offset + tabs.count) % tabs.count] }
+    }
+
+    /// ⌘1…⌘9: görünen sekmeler arasından sırayla seçer.
+    func selectTab(number: Int) {
+        let tabs = visibleTabs
+        guard number >= 1, number <= tabs.count else { return }
+        withAnimation(.liquid) { tab = tabs[number - 1] }
+    }
+
     /// Üst şeride sığmayan sekmeler "⋯" menüsüne gider; seçili sekme her zaman şeritte kalır.
     static func splitTabs(_ tabs: [Tab], selected: Tab, limit: Int) -> (bar: [Tab], overflow: [Tab]) {
         guard tabs.count > limit else { return (tabs, []) }

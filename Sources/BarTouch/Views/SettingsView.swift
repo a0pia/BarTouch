@@ -49,6 +49,8 @@ struct SettingsContent: View {
                     }
                     toggleRow(L("Tam ekran uygulamalarda açılmasın", "Don't open over full-screen apps"),
                               isOn: $settings.disabledInFullScreen)
+                    toggleRow(L("Genel kısayollar: ⌃⌥N paneli açar, ⌃⌥V panoyu açar", "Global shortcuts: ⌃⌥N toggles the panel, ⌃⌥V opens the clipboard"),
+                              isOn: $settings.globalShortcuts)
                     toggleRow(L("Girişte başlat", "Launch at login"),
                               isOn: Binding(get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 }))
                     if let error = settings.lastError {
@@ -117,6 +119,8 @@ struct SettingsContent: View {
                                   "Items marked hidden are never written to disk; they're gone after BarTouch restarts.")) {
                     toggleRow(L("Pano geçmişini kaydet", "Save clipboard history to disk"), isOn: $settings.clipboardSavesHistory)
                     toggleRow(L("Geçmişi duraklat", "Pause history"), isOn: $settings.clipboardPaused)
+                    toggleRow(L("Öğeye tıklayınca otomatik yapıştır (Erişilebilirlik izni)", "Paste automatically on click (needs Accessibility)"),
+                              isOn: $settings.clipboardPastes)
                     row(L("Şu uygulamalardan kopyalananları kaydetme", "Don't record copies from")) {
                         Button(L("Uygulama ekle", "Add app")) { addExcludedApp() }
                             .buttonStyle(FlatButtonStyle())

@@ -27,7 +27,7 @@ final class NotchPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     static func isTextInput(_ view: NSView?) -> Bool {
-        sequence(first: view, next: { $0?.superview }).contains { $0 is NSText }
+        sequence(first: view, next: { $0?.superview }).contains { $0 is NSText || ($0 as? NSTextField)?.isEditable == true }
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -36,6 +36,12 @@ final class NotchPanel: NSPanel {
             makeKey()
         }
         super.sendEvent(event)
+    }
+
+    /// Kısayolla açılan panel klavyeyi hemen alır (Esc, ⌘1…⌘9, ok tuşları).
+    func takeKeyboard() {
+        wantsKey = true
+        makeKey()
     }
 
     /// Klavyeyi öndeki uygulamaya geri verir. Etkinleştirmeyen panelde bunun güvenilir yolu
@@ -70,6 +76,8 @@ final class NotchController {
     private var swipeFired = false
     private enum SwipeAxis { case horizontal, vertical }
     private var swipeAxis: SwipeAxis?
+    /// Kısayolla açıldıysa fare panele girene kadar kendiliğinden kapanmaz.
+    private var openedByKeyboard = false
     /// Görünmez yoklama penceresi: tam ekran alanlarına katılmaz, dolayısıyla etkin alanda
     /// olmaması önde tam ekran bir uygulama olduğunu gösterir (izin gerektirmez).
     private let spaceProbe: NSWindow = {
@@ -98,6 +106,8 @@ final class NotchController {
         reposition()
         spaceProbe.orderFrontRegardless()
         installMonitors()
+        GlobalHotKeys.shared.onAction = { [weak self] action in self?.handleHotKey(action) }
+        if AppSettings.shared.globalShortcuts { GlobalHotKeys.shared.register() }
 
         ClipboardHistory.shared.onNewItem = { [weak self] item in self?.vm.show(.clip(item)) }
         vm.requestClose = { [weak self] in self?.close() }
@@ -228,6 +238,45 @@ final class NotchController {
         }
     }
 
+    // MARK: - Klavye
+
+    private func handleHotKey(_ action: GlobalHotKeys.Action) {
+        switch action {
+        case .toggle:
+            if vm.state == .open { close() } else { openFromShortcut(tab: nil) }
+        case .clipboard:
+            if vm.state == .open, vm.tab == .clipboard { close() } else { openFromShortcut(tab: .clipboard) }
+        }
+    }
+
+    private func openFromShortcut(tab: NotchViewModel.Tab?) {
+        guard screen != nil else { return }
+        vm.showsSettings = false
+        vm.clearPeek()
+        if let tab, vm.visibleTabs.contains(tab) { vm.tab = tab }
+        open()
+        openedByKeyboard = true
+        panel.ignoresMouseEvents = false
+        panel.takeKeyboard()
+    }
+
+    /// Panel klavyedeyken: Esc kapatır, ⌘1…⌘9 ve ←/→ sekme değiştirir (metin yazarken ok tuşlarına dokunmaz).
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard vm.state == .open, event.window === panel else { return false }
+        if event.keyCode == 53 { close(); return true }
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let number = Int(event.charactersIgnoringModifiers ?? "") {
+            vm.selectTab(number: number)
+            return true
+        }
+        guard !(panel.firstResponder is NSText), event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else { return false }
+        switch event.keyCode {
+        case 123: vm.cycleTab(by: -1); return true
+        case 124: vm.cycleTab(by: 1); return true
+        default: return false
+        }
+    }
+
     // MARK: - Fare takibi
 
     private func installMonitors() {
@@ -262,6 +311,10 @@ final class NotchController {
                 return true
             }
             return handled ? nil : event
+        }) { monitors.append(m) }
+
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleKey(event) ?? false } ? nil : event
         }) { monitors.append(m) }
 
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
@@ -375,7 +428,8 @@ final class NotchController {
         case .open:
             // Ayarlar açıkken fare çıkınca kapanmaz (açılır menüler panelin dışına taşabilir);
             // dışarı tıklayınca ya da dişliye yeniden basınca kapanır.
-            if inside || vm.showsSettings { cancelClose() } else { scheduleClose() }
+            if inside { openedByKeyboard = false }
+            if inside || vm.showsSettings || openedByKeyboard { cancelClose() } else { scheduleClose() }
         default:
             break
         }
@@ -415,6 +469,7 @@ final class NotchController {
         vm.showsSettings = false
         panel.ignoresMouseEvents = true
         panel.releaseKeyboard()
+        openedByKeyboard = false
         refreshTimer?.invalidate()
         refreshTimer = nil
     }
