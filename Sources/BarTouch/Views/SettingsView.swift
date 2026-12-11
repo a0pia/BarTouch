@@ -38,6 +38,16 @@ struct SettingsContent: View {
                         .opacity(settings.openMode == .click ? 0.4 : 1)
                     sliderRow(L("Kapanma gecikmesi", "Close delay"), value: $settings.closeDelay, range: 0.2...3,
                               text: String(format: "%.1f %@", settings.closeDelay, L("sn", "s")))
+                    toggleRow(L("Aşağı kaydırma / çift tıklama ekran görüntüsü açsın", "Swipe down / double-click opens Screenshot"),
+                              isOn: $settings.swipeOpensScreenshot)
+                    row(L("Çentiksiz ekranda", "On screens without a notch")) {
+                        FlatSegmented(options: [(AppSettings.NotchlessMode.always, L("Hep göster", "Always")),
+                                                (.onHover, L("Üzerindeyken", "On hover")),
+                                                (.hidden, L("Gizle", "Hidden"))],
+                                      selection: $settings.notchlessMode)
+                    }
+                    toggleRow(L("Tam ekran uygulamalarda açılmasın", "Don't open over full-screen apps"),
+                              isOn: $settings.disabledInFullScreen)
                     toggleRow(L("Girişte başlat", "Launch at login"),
                               isOn: Binding(get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 }))
                 }

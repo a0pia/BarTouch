@@ -143,12 +143,15 @@ final class TimerController: ObservableObject {
 
     private func schedule() {
         tick?.invalidate()
-        tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+        // `.common`: menü, modal pencere ya da kaydırıcı sürüklenirken de çalışsın.
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                let timer = TimerController.shared
-                if let endsAt = timer.endsAt, endsAt <= Date() { timer.finished() }
+                guard let self else { return }
+                if let endsAt = self.endsAt, endsAt <= Date() { self.finished() }
             }
         }
+        RunLoop.main.add(t, forMode: .common)
+        tick = t
     }
 
     private func finished() {

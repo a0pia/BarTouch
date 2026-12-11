@@ -55,13 +55,15 @@ final class CalendarService: ObservableObject {
             MainActor.assumeIsolated { CalendarService.shared.refresh() }
         }
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+        let t = Timer(timeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated {
                 let service = CalendarService.shared
                 if Date().timeIntervalSince(service.lastRefresh) > 300 { service.refresh() }
                 service.checkAlerts()
             }
         }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func requestAccess() {

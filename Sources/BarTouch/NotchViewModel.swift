@@ -118,6 +118,8 @@ final class NotchViewModel: ObservableObject {
     @Published var timerActive = false
     /// Panelin üzerine dosya sürükleniyor.
     @Published var isDropTargeted = false
+    /// Ekranda fiziksel bir çentik var mı?
+    @Published var hasPhysicalNotch = true
     private var peekWork: DispatchWorkItem?
     /// Görünümlerin paneli kapatmasını isteyebilmesi için (ör. uygulama açıldıktan sonra).
     var requestClose: (() -> Void)?
@@ -135,6 +137,16 @@ final class NotchViewModel: ObservableObject {
     var dwellDuration: TimeInterval { settings.dwellDuration }
     var closeDelay: TimeInterval { settings.closeDelay }
     var opensOnHover: Bool { settings.openMode == .hover }
+
+    /// Çentiksiz ekranda boştaki siyah şekil menü başlıklarını kapatmasın diye gizlenebilir.
+    static func hidesIdleShape(mode: AppSettings.NotchlessMode, hasNotch: Bool, state: State, hasPeek: Bool) -> Bool {
+        guard !hasNotch, state != .open, !hasPeek else { return false }
+        switch mode {
+        case .always: return false
+        case .onHover: return state == .closed
+        case .hidden: return true
+        }
+    }
 
     /// Ayarlarda gizlenmemiş sekmeler (en az biri her zaman görünür).
     var visibleTabs: [Tab] {
