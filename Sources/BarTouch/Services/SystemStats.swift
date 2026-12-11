@@ -117,7 +117,7 @@ final class SystemStats: ObservableObject {
             }
         }
         guard result == KERN_SUCCESS else { return }
-        let page = Double(vm_kernel_page_size)
+        let page = Double(sysconf(_SC_PAGESIZE))
         // Etkinlik Monitörü'ndeki "Kullanılan bellek": uygulama + kalıcı + sıkıştırılmış.
         let app = Double(stats.internal_page_count) - Double(stats.purgeable_count)
         let used = (app + Double(stats.wire_count) + Double(stats.compressor_page_count)) * page

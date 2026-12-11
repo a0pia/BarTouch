@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// Takvim kartında seçili gün ve ay değişiminin yönü.
+@MainActor
 final class CalendarSelection: ObservableObject {
     @Published var day: Date? { didSet { reload() } }
     /// Seçili günün etkinlikleri; her çizimde EventKit'e sorulmaz.
     @Published private(set) var dayEvents: [UpcomingEvent] = []
 
     func reload() {
-        MainActor.assumeIsolated { dayEvents = day.map { CalendarService.shared.events(on: $0) } ?? [] }
+        dayEvents = day.map { CalendarService.shared.events(on: $0) } ?? []
     }
     var monthEdge: Edge = .trailing
 }

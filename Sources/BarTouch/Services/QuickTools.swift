@@ -258,11 +258,15 @@ final class CameraMirror: ObservableObject {
                 status = .unavailable
                 return
             }
-            session.beginConfiguration()
-            session.sessionPreset = .high
-            session.addInput(input)
-            session.commitConfiguration()
             configured = true
+            let session = session
+            nonisolated(unsafe) let handedOver = input
+            queue.async {
+                session.beginConfiguration()
+                session.sessionPreset = .high
+                session.addInput(handedOver)
+                session.commitConfiguration()
+            }
         }
         status = .running
         let session = session

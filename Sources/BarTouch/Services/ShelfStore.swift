@@ -23,6 +23,7 @@ final class ShelfStore: ObservableObject {
     private(set) var directories: Set<String> = []
 
     private let key = "shelf.items"
+    private var highlightEnd: DispatchWorkItem?
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
@@ -68,7 +69,11 @@ final class ShelfStore: ObservableObject {
         refreshExistence()
         save()
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { ShelfStore.shared.recentlyAdded = [] }
+        // Art arda eklemede önceki bekleme yeni vurguyu erken kaldırmasın.
+        highlightEnd?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.recentlyAdded = [] }
+        highlightEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
 
     /// SwiftUI `onDrop` sağlayıcılarından dosya yollarını alır.

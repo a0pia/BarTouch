@@ -180,7 +180,7 @@ enum DisplayBrightness {
     private typealias GetBrightness = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
     private typealias SetBrightness = @convention(c) (UInt32, Float) -> Int32
 
-    private static let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+    nonisolated(unsafe) private static let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
 
     private static let setter: SetBrightness? = {
         guard let handle, let sym = dlsym(handle, "DisplayServicesSetBrightness") else { return nil }

@@ -22,7 +22,7 @@ enum AppleScript {
     }
 
     static func run(_ source: String,
-                    completion: (@MainActor (Result<NSAppleEventDescriptor, ScriptError>) -> Void)? = nil) {
+                    completion: (@MainActor @Sendable (Result<NSAppleEventDescriptor, ScriptError>) -> Void)? = nil) {
         queue.async {
             var error: NSDictionary?
             let output = script(for: source)?.executeAndReturnError(&error)
@@ -35,7 +35,9 @@ enum AppleScript {
                     message: error?[NSAppleScript.errorMessage] as? String ?? L("Bilinmeyen hata", "Unknown error")))
             }
             guard let completion else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { completion(result) } }
+            // Sonuç bu kuyrukta bir daha kullanılmaz; ana aktöre devredilir.
+            nonisolated(unsafe) let handedOver = result
+            DispatchQueue.main.async { MainActor.assumeIsolated { completion(handedOver) } }
         }
     }
 }
