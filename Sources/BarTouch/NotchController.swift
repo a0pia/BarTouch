@@ -157,9 +157,12 @@ final class NotchController {
         reposition(on: target)
     }
 
+    /// Ekran ayarı ya da bağlı ekranlar değişince koordinatör çağırır.
+    func refreshScreen() { reposition() }
+
     private func reposition(on forced: NSScreen? = nil) {
         // Kapak kapanıp harici ekran çıkarken bir an hiç ekran olmayabilir.
-        guard let s = forced ?? (AppSettings.shared.screenMode == .followMouse && displayID == nil ? screen : nil) ?? screenForPanel() else {
+        guard let s = forced ?? (AppSettings.shared.screenMode == .followMouse && displayID == nil ? screen.flatMap { NSScreen.screens.contains($0) ? $0 : nil } : nil) ?? screenForPanel() else {
             screen = nil
             panel.orderOut(nil)
             return
