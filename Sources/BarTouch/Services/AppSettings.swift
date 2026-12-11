@@ -132,6 +132,12 @@ final class AppSettings: ObservableObject {
         var id: String { rawValue }
     }
 
+    /// Çentiğin gösterileceği ekran(lar).
+    enum ScreenMode: String, CaseIterable, Identifiable {
+        case internalDisplay, followMouse, allDisplays
+        var id: String { rawValue }
+    }
+
     private let defaults: UserDefaults
 
     /// `L(...)` her çizimde çağrıldığı için ana aktörden bağımsız, hızlı okunur kopya.
@@ -195,6 +201,7 @@ final class AppSettings: ObservableObject {
 
     /// İki parmakla aşağı kaydırma ya da çift tıklama ekran görüntüsü aracını açar.
     @Published var swipeOpensScreenshot: Bool { didSet { defaults.set(swipeOpensScreenshot, forKey: "settings.swipeScreenshot") } }
+    @Published var screenMode: ScreenMode { didSet { defaults.set(screenMode.rawValue, forKey: "settings.screenMode") } }
     @Published var notchlessMode: NotchlessMode { didSet { defaults.set(notchlessMode.rawValue, forKey: "settings.notchless") } }
     /// Tam ekran uygulamalarda fareyi üste götürmek paneli açmasın.
     @Published var disabledInFullScreen: Bool { didSet { defaults.set(disabledInFullScreen, forKey: "settings.noFullScreen") } }
@@ -255,6 +262,7 @@ final class AppSettings: ObservableObject {
         pomodoroLongBreak = d.object(forKey: "settings.pomodoroLongBreak") as? Int ?? 15
         pomodoroAutoAdvance = d.object(forKey: "settings.pomodoroAuto") as? Bool ?? true
         swipeOpensScreenshot = d.object(forKey: "settings.swipeScreenshot") as? Bool ?? true
+        screenMode = ScreenMode(rawValue: d.string(forKey: "settings.screenMode") ?? "") ?? .internalDisplay
         notchlessMode = NotchlessMode(rawValue: d.string(forKey: "settings.notchless") ?? "") ?? .always
         disabledInFullScreen = d.bool(forKey: "settings.noFullScreen")
         globalShortcuts = d.object(forKey: "settings.globalShortcuts") as? Bool ?? true

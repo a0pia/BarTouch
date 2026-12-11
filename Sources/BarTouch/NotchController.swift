@@ -98,7 +98,14 @@ final class NotchController {
     /// Açık paneldeki gölge vb. için şeffaf pay.
     private let padding = CGSize(width: 40, height: 30)
 
-    init() {
+    /// Bu denetleyicinin sabit ekranı; nil ise çentikli (yoksa ana) ekran ya da fareyi izleyen ekran.
+    let displayID: CGDirectDisplayID?
+    private var screenObserver: NSObjectProtocol?
+
+    var screenFrame: NSRect { screen?.frame ?? .zero }
+
+    init(displayID: CGDirectDisplayID? = nil) {
+        self.displayID = displayID
         let root = NotchView(vm: vm,
                              onOpen: { [weak self] in self?.open() },
                              onFileDragEnter: { [weak self] in self?.openForDrop() })
@@ -106,15 +113,11 @@ final class NotchController {
         reposition()
         spaceProbe.orderFrontRegardless()
         installMonitors()
-        GlobalHotKeys.shared.onAction = { [weak self] action in self?.handleHotKey(action) }
-        if AppSettings.shared.globalShortcuts { GlobalHotKeys.shared.register() }
-
-        ClipboardHistory.shared.onNewItem = { [weak self] item in self?.vm.show(.clip(item)) }
         vm.requestClose = { [weak self] in self?.close() }
         startNowPlaying()
         startLiveFeatures()
 
-        NotificationCenter.default.addObserver(
+        screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main
         ) { [weak self] _ in
@@ -122,11 +125,41 @@ final class NotchController {
         }
     }
 
+    /// Bu denetleyiciyi kaldırır: panel gizlenir, izleyiciler bırakılır.
+    func teardown() {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors = []
+        refreshTimer?.invalidate()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        subscriptions = []
+        mediaSub = nil
+        panel.orderOut(nil)
+        spaceProbe.orderOut(nil)
+    }
+
+    /// Koordinatörden gelen bildirimler (pano, zamanlayıcı, takvim, ses göstergesi).
+    func show(_ peek: Peek) { vm.show(peek) }
+
     // MARK: - Konumlandırma
 
-    private func reposition() {
+    private func screenForPanel() -> NSScreen? {
+        if let displayID {
+            return NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID }
+        }
+        return NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    /// "Fare" kipinde: kapalıyken fare başka bir ekranın üst kısmına gelince panel oraya taşınır.
+    private func followMouseIfNeeded(_ mouse: NSPoint) {
+        guard displayID == nil, vm.state == .closed, AppSettings.shared.screenMode == .followMouse,
+              let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }),
+              target !== screen, mouse.y > target.frame.maxY - 100 else { return }
+        reposition(on: target)
+    }
+
+    private func reposition(on forced: NSScreen? = nil) {
         // Kapak kapanıp harici ekran çıkarken bir an hiç ekran olmayabilir.
-        guard let s = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first else {
+        guard let s = forced ?? (AppSettings.shared.screenMode == .followMouse && displayID == nil ? screen : nil) ?? screenForPanel() else {
             screen = nil
             panel.orderOut(nil)
             return
@@ -198,25 +231,12 @@ final class NotchController {
     // MARK: - Seviye göstergesi, zamanlayıcı, takvim, ayarlar
 
     private func startLiveFeatures() {
-        // Ses / parlaklık / klavye ışığı değişince çentikte sıvı seviye çubuğu.
-        LevelMonitor.shared.onChange = { [weak self] reading in self?.vm.show(.level(reading)) }
-        LevelMonitor.shared.start()
-
         let timer = TimerController.shared
         timer.$endsAt.combineLatest(timer.$pausedRemaining)
             .map { $0 != nil || $1 != nil }
             .removeDuplicates()
             .sink { [weak self] active in self?.vm.timerActive = active }
             .store(in: &subscriptions)
-        timer.onFinish = { [weak self] notice in self?.vm.show(.timer(notice)) }
-
-        let calendar = CalendarService.shared
-        calendar.onAlert = { [weak self] alert in
-            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-            NSSound(named: "Tink")?.play()
-            self?.vm.show(.calendar(alert))
-        }
-        calendar.start()
 
         // Sekme gizlenince seçili sekme görünür bir sekmeye geçsin.
         AppSettings.shared.$hiddenTabs
@@ -240,7 +260,7 @@ final class NotchController {
 
     // MARK: - Klavye
 
-    private func handleHotKey(_ action: GlobalHotKeys.Action) {
+    func handleHotKey(_ action: GlobalHotKeys.Action) {
         switch action {
         case .toggle:
             if vm.state == .open { close() } else { openFromShortcut(tab: nil) }
@@ -394,6 +414,7 @@ final class NotchController {
 
     private func handleMouseMove() {
         let mouse = NSEvent.mouseLocation
+        followMouseIfNeeded(mouse)
         // Ucuz ön kontrol: kapalıyken fare ekranın üst kısmından uzaktaysa hesap yapma.
         if vm.state == .closed, let s = screen, mouse.y < s.frame.maxY - 140 {
             if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
