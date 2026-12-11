@@ -16,8 +16,8 @@ English is the default language. Türkçe can be selected in Settings. [Türkçe
 | **File shelf** | Drag files onto the notch to park them, then drag them out into any window later or send them with AirDrop. |
 | **Calendar** | Month view with event dots, your next events with a *Join* button for Zoom / Meet / Teams links, and a reminder in the notch a few minutes before a meeting. |
 | **Timer & Pomodoro** | Quick timers and Pomodoro cycles; the time left stays visible next to the camera while the panel is closed. |
-| **Media** | Spotify controls with album-art colors, a live “now playing” strip beside the notch. |
-| **Clipboard history** | The last 40 texts, images and files you copied; pin or hide sensitive items. |
+| **Media** | Spotify and Apple Music controls with album-art colors, a live “now playing” strip beside the notch. |
+| **Clipboard history** | The last 40 texts, images and files you copied, with search and rich text; pin items, or hide them (hidden items are never written to disk). Pause history or exclude apps in Settings. |
 | **Tools** | Dark mode, stay awake, hide desktop icons, Focus (via Shortcuts), on-demand CPU / GPU / memory / network stats, and a screen color picker that copies HEX codes. |
 | **Mirror** | A quick camera check before a call. The camera only runs while the tab is open (hidden by default). |
 | **Live wallpaper** | Play a video as your desktop wallpaper; pauses on battery, in Low Power Mode and when the desktop is covered. |
@@ -72,6 +72,27 @@ Each permission is requested only when you first use the feature that needs it.
 **Old LiveWallpaper app:** the live wallpaper is now built into BarTouch. If you installed the standalone LiveWallpaper app, remove it so you don't get two video windows on the desktop.
 
 **Focus toggle:** macOS has no public API to switch Focus. The Focus button runs a shortcut named **`BarTouch Focus`**. Create it once in the Shortcuts app with the *Set Focus* action set to *Toggle*.
+
+## Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| ⌃⌥N | Open or close the panel (global; turn off in Settings) |
+| ⌃⌥V | Open the clipboard tab (global) |
+| Esc, ⌘1…⌘9, ←/→ | Close, jump to a tab, previous/next tab (when the panel was opened with a shortcut or a text field has focus) |
+
+## Development
+
+```
+swift build          # debug build
+swift test           # unit tests (Swift Testing)
+./build.sh run       # build, sign and launch BarTouch.app
+./build.sh dist      # universal, hardened-runtime zip; set SIGN_IDENTITY and NOTARY_PROFILE to notarize
+```
+
+With only the Command Line Tools installed, `swift test` sometimes can't find the testing macro plugin. Pass it explicitly:
+`swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing`.
+`@State` doesn't compile with the Command Line Tools (its macro plugin is missing), which is why views use `ViewFlag` (an `ObservableObject`) for local state.
 
 ## Project layout
 

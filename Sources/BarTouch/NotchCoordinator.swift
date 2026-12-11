@@ -37,6 +37,7 @@ final class NotchCoordinator {
         for id in wanted where !controllers.contains(where: { $0.displayID == id }) {
             controllers.append(NotchController(displayID: id))
         }
+        controllers.forEach { $0.refreshScreen() }
     }
 
     private func broadcast(_ peek: Peek) { controllers.forEach { $0.show(peek) } }
