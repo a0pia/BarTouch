@@ -135,7 +135,7 @@ struct NotchView: View {
 /// Kapalı çentikte, kameranın sağında duran şarkı şeridi: kapak, ekolayzer ve şarkı adı.
 /// Arka planı şeffaftır; kamera kısmının siyahını ana çentik çizer, sağ taraf menü çubuğuyla kaynaşır.
 private struct NowPlayingBar: View {
-    let track: SpotifyTrack
+    let track: MediaTrack
     let notchSize: CGSize
     let rightWidth: CGFloat
     let onTap: () -> Void
