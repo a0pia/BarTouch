@@ -69,6 +69,8 @@ Each permission is requested only when you first use the feature that needs it.
 | Mirror | Camera |
 | Bluetooth tab | Bluetooth |
 
+**Old LiveWallpaper app:** the live wallpaper is now built into BarTouch. If you installed the standalone LiveWallpaper app, remove it so you don't get two video windows on the desktop.
+
 **Focus toggle:** macOS has no public API to switch Focus. The Focus button runs a shortcut named **`BarTouch Focus`**. Create it once in the Shortcuts app with the *Set Focus* action set to *Toggle*.
 
 ## Project layout
@@ -80,7 +82,7 @@ Sources/BarTouch/
   Services/                  audio, calendar, clipboard, shelf, timer, settings, stats…
   Views/                     SwiftUI views, Metal effects (LiquidMetal.swift), flat controls
 Resources/                   Info.plist, app icon
-livewallpaper/               earlier standalone live-wallpaper app (now built into BarTouch)
+Tests/                       unit tests (swift test)
 ```
 
 ---

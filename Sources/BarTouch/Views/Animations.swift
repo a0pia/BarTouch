@@ -198,7 +198,6 @@ extension ButtonStyle where Self == BouncyButtonStyle {
 
 private struct HoverLift: ViewModifier {
     var scale: CGFloat
-    var highlight: Bool
     @StateObject private var hovering = ViewFlag()
 
     func body(content: Content) -> some View {
@@ -210,8 +209,8 @@ private struct HoverLift: ViewModifier {
 }
 
 extension View {
-    func hoverLift(_ scale: CGFloat = 1.08, highlight: Bool = true) -> some View {
-        modifier(HoverLift(scale: scale, highlight: highlight))
+    func hoverLift(_ scale: CGFloat = 1.08) -> some View {
+        modifier(HoverLift(scale: scale))
     }
 }
 

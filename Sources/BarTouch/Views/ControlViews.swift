@@ -85,7 +85,7 @@ private struct OutputChip: View {
             .animation(.liquidSnappy, value: isSelected)
         }
         .buttonStyle(BouncyButtonStyle(pressedScale: 0.95))
-        .hoverLift(1.03, highlight: false)
+        .hoverLift(1.03)
         .help(device.name)
     }
 }
