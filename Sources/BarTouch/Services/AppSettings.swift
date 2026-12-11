@@ -2,6 +2,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 import os
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// Uygulama dili. "system" macOS'un tercih ettiği dili izler (Türkçe değilse İngilizce).
@@ -249,19 +250,66 @@ final class AppSettings: ObservableObject {
         MotionPolicy.shared.level = motion
     }
 
+    // MARK: - Yedekleme
+
+    struct BackupError: Error {}
+
+    /// Yalnızca `settings.` ile başlayan anahtarlar yedeklenir; pano, raf ve notlar yedeğe girmez.
+    nonisolated static func exportSettings(from defaults: UserDefaults = .standard) throws -> Data {
+        let all = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("settings.") }
+        return try JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    nonisolated static func importSettings(_ data: Data, into defaults: UserDefaults = .standard) throws {
+        guard let values = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw BackupError() }
+        for (key, value) in values where key.hasPrefix("settings.") { defaults.set(value, forKey: key) }
+    }
+
+    func exportToFile() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "BarTouch-settings.json"
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            try? Self.exportSettings().write(to: url, options: .atomic)
+        }
+    }
+
+    /// Ayarlar yazıldıktan sonra uygulama yeniden başlatılır; tüm denetimler yeni değerlerle açılır.
+    func importFromFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try Self.importSettings(Data(contentsOf: url))
+            } catch {
+                Log.system.error("Ayarlar içe aktarılamadı: \(error.localizedDescription, privacy: .public)")
+                MainActor.assumeIsolated { AppSettings.shared.lastError = L("Bu dosya BarTouch ayarları içermiyor.", "This file doesn't contain BarTouch settings.") }
+                return
+            }
+            let relaunch = Process()
+            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+            relaunch.arguments = ["-c", "sleep 1; open \"$0\"", Bundle.main.bundlePath]
+            try? relaunch.run()
+            NSApp.terminate(nil)
+        }
+    }
+
     // MARK: - Girişte başlat
 
     /// Girişte başlatma ayarlanamazsa ayar satırının altında gösterilir.
-    @Published private(set) var loginError: String?
+    @Published private(set) var lastError: String?
 
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
         set {
-            loginError = nil
+            lastError = nil
             do {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
-                loginError = error.localizedDescription
+                lastError = error.localizedDescription
                 Log.system.error("Girişte başlatma ayarlanamadı: \(error.localizedDescription, privacy: .public)")
             }
         }

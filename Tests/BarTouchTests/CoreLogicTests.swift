@@ -123,3 +123,32 @@ struct TimerControllerTests {
         #expect(breaks == [.shortBreak, .shortBreak, .shortBreak, .longBreak])
     }
 }
+
+@MainActor
+struct SettingsBackupTests {
+    func defaults() -> UserDefaults { UserDefaults(suiteName: "BarTouchTests-backup-\(UUID().uuidString)")! }
+
+    @Test func exportsAndRestoresEverySetting() throws {
+        let source = defaults()
+        let settings = AppSettings(defaults: source)
+        settings.dwellDuration = 0.4
+        settings.pomodoroWork = 50
+        settings.clipboardPaused = true
+        settings.hiddenTabs = ["mirror", "bluetooth"]
+        source.set("not a setting", forKey: "somethingElse")
+        let data = try AppSettings.exportSettings(from: source)
+
+        let target = defaults()
+        try AppSettings.importSettings(data, into: target)
+        let restored = AppSettings(defaults: target)
+        #expect(restored.dwellDuration == 0.4)
+        #expect(restored.pomodoroWork == 50)
+        #expect(restored.clipboardPaused)
+        #expect(restored.hiddenTabs == ["mirror", "bluetooth"])
+        #expect(target.object(forKey: "somethingElse") == nil)
+    }
+
+    @Test func rejectsFilesThatAreNotSettings() {
+        #expect(throws: (any Error).self) { try AppSettings.importSettings(Data("[1,2]".utf8), into: defaults()) }
+    }
+}
