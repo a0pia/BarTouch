@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 struct ClipItem: Identifiable, Codable, Equatable {
     enum Kind: String, Codable { case text, image, file }
@@ -7,6 +8,8 @@ struct ClipItem: Identifiable, Codable, Equatable {
     let kind: Kind
     var text: String?
     var imageData: Data?
+    /// Diskteki görselin dosya adı; yalnızca kayıtta kullanılır.
+    var imageFile: String?
     var filePaths: [String]?
     var date: Date
     var isPinned = false
@@ -26,6 +29,7 @@ struct ClipItem: Identifiable, Codable, Equatable {
         kind = try c.decode(Kind.self, forKey: .kind)
         text = try c.decodeIfPresent(String.self, forKey: .text)
         imageData = try c.decodeIfPresent(Data.self, forKey: .imageData)
+        imageFile = try c.decodeIfPresent(String.self, forKey: .imageFile)
         filePaths = try c.decodeIfPresent([String].self, forKey: .filePaths)
         date = try c.decode(Date.self, forKey: .date)
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
@@ -100,7 +104,13 @@ final class ClipboardHistory: ObservableObject {
             deleteStore()
         } else if let data = try? Data(contentsOf: self.storeURL),
                   let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
-            items = saved
+            let clips = Self.clipsDirectory(for: self.storeURL)
+            items = saved.map { item in
+                var item = item
+                if let name = item.imageFile { item.imageData = try? Data(contentsOf: clips.appendingPathComponent(name)) }
+                item.imageFile = nil
+                return item
+            }
             // Önceki sürümlerin yazdığı gizli öğeler ve gevşek dosya izni hemen temizlensin.
             save()
         }
@@ -132,9 +142,25 @@ final class ClipboardHistory: ObservableObject {
         guard Self.shouldRecord(types: Set((pasteboard.types ?? []).map(\.rawValue)),
                                 source: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                                 paused: settings.clipboardPaused,
-                                excluded: settings.clipboardExcludedApps),
-              let item = readCurrent() else { return }
-        onNewItem?(insert(item))
+                                excluded: settings.clipboardExcludedApps) else { return }
+        if let item = readCurrent() {
+            onNewItem?(insert(item))
+        } else {
+            readImage()
+        }
+    }
+
+    /// Büyük görsellerin çözülüp küçültülmesi ana iş parçacığını ve çentik animasyonlarını tıkamasın.
+    private func readImage() {
+        guard let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
+                ?? NSImage(pasteboard: pasteboard)?.tiffRepresentation else { return }
+        let change = lastChangeCount
+        Task {
+            let png = await Task.detached(priority: .utility) { Self.downscaledPNG(data, maxPixel: 800) }.value
+            // Bu arada pano yeniden değiştiyse sonuç eskidir.
+            guard let png, change == pasteboard.changeCount else { return }
+            onNewItem?(insert(ClipItem(id: UUID(), kind: .image, imageData: png, date: .now)))
+        }
     }
 
     private func readCurrent() -> ClipItem? {
@@ -145,9 +171,6 @@ final class ClipboardHistory: ObservableObject {
         if let text = pasteboard.string(forType: .string),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return ClipItem(id: UUID(), kind: .text, text: text, date: .now)
-        }
-        if let image = NSImage(pasteboard: pasteboard), let png = Self.thumbnailPNG(image) {
-            return ClipItem(id: UUID(), kind: .image, imageData: png, date: .now)
         }
         return nil
     }
@@ -249,33 +272,58 @@ final class ClipboardHistory: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
-    /// Gizli işaretli öğeler diske hiç yazılmaz; dosyayı yalnızca kullanıcı okuyabilir.
+    nonisolated private static func clipsDirectory(for url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent("clips", isDirectory: true)
+    }
+
+    /// Gizli işaretli öğeler diske hiç yazılmaz; görseller ayrı dosyalardadır ve yalnızca kullanıcı okuyabilir.
     nonisolated private static func write(_ items: [ClipItem], to url: URL) {
         let files = FileManager.default
-        try? files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(items.filter { !$0.isSecret }),
+        let clips = clipsDirectory(for: url)
+        try? files.createDirectory(at: clips, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var kept: Set<String> = []
+        let stored = items.filter { !$0.isSecret }.map { item in
+            var item = item
+            guard let data = item.imageData else { return item }
+            let name = "\(item.id.uuidString).png"
+            let file = clips.appendingPathComponent(name)
+            if !files.fileExists(atPath: file.path) {
+                // Yazılamazsa görsel JSON içinde kalır, kaybolmaz.
+                guard (try? data.write(to: file, options: .atomic)) != nil else { return item }
+                try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            }
+            kept.insert(name)
+            item.imageFile = name
+            item.imageData = nil
+            return item
+        }
+        guard let data = try? JSONEncoder().encode(stored),
               (try? data.write(to: url, options: .atomic)) != nil else { return }
         try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        for name in (try? files.contentsOfDirectory(atPath: clips.path)) ?? [] where !kept.contains(name) {
+            try? files.removeItem(at: clips.appendingPathComponent(name))
+        }
     }
 
     private func deleteStore() {
         saveWork?.cancel()
         saveWork = nil
         let url = storeURL
-        Self.saveQueue.sync { try? FileManager.default.removeItem(at: url) }
+        Self.saveQueue.sync {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: Self.clipsDirectory(for: url))
+        }
     }
 
-    /// Geçmişi şişirmemek için görselleri en fazla 800 px'e küçültüp PNG olarak saklar.
-    private static func thumbnailPNG(_ image: NSImage) -> Data? {
-        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let scale = min(1, 800 / CGFloat(max(cg.width, cg.height)))
-        let w = Int(CGFloat(cg.width) * scale), h = Int(CGFloat(cg.height) * scale)
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let scaled = ctx.makeImage() else { return nil }
-        return NSBitmapImageRep(cgImage: scaled).representation(using: .png, properties: [:])
+    /// Geçmişi şişirmemek için görselleri en fazla `maxPixel` boyutuna küçültüp PNG yapar.
+    nonisolated static func downscaledPNG(_ data: Data, maxPixel: Int) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
     }
 }

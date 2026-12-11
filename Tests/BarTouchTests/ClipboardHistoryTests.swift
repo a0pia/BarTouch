@@ -66,3 +66,59 @@ struct ClipboardHistoryTests {
         #expect(h.items.contains { $0.text == "pinned" })
     }
 }
+
+@MainActor
+struct ClipboardImageTests {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString)")
+    var url: URL { dir.appendingPathComponent("clipboard.json") }
+
+    func history() -> ClipboardHistory {
+        ClipboardHistory(storeURL: url, pasteboard: NSPasteboard.withUniqueName(), watches: false)
+    }
+
+    func image(_ bytes: [UInt8] = [1, 2, 3]) -> ClipItem {
+        ClipItem(id: UUID(), kind: .image, imageData: Data(bytes), date: .now)
+    }
+
+    func files() -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("clips").path)) ?? []
+    }
+
+    @Test func imagesAreStoredAsSeparateFiles() throws {
+        let h = history()
+        h.insert(image())
+        h.flushSave()
+        #expect(files().count == 1)
+        #expect(try !String(contentsOf: url, encoding: .utf8).contains("imageData"))
+        #expect(history().items.first?.imageData == Data([1, 2, 3]))
+    }
+
+    @Test func removingAnItemDeletesItsFile() {
+        let h = history()
+        let item = h.insert(image())
+        h.flushSave()
+        h.remove(item)
+        h.flushSave()
+        #expect(files().isEmpty)
+    }
+
+    @Test func migratesInlineImagesFromTheOldFormat() throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode([image([9, 9])]).write(to: url)
+        let h = history()
+        h.flushSave()
+        #expect(h.items.first?.imageData == Data([9, 9]))
+        #expect(files().count == 1)
+    }
+
+    @Test func downscalesLargeImages() throws {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2000, pixelsHigh: 1000, bitsPerSample: 8,
+                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        let small = try #require(ClipboardHistory.downscaledPNG(png, maxPixel: 800))
+        let result = try #require(NSBitmapImageRep(data: small))
+        #expect(result.pixelsWide == 800)
+        #expect(result.pixelsHigh == 400)
+    }
+}
