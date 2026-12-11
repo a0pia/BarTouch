@@ -122,9 +122,11 @@ final class BatteryMonitor: ObservableObject {
     private var timer: Timer?
 
     private init() {
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.info = .read() }
         }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 }
 

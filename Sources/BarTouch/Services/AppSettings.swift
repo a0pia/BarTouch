@@ -122,6 +122,12 @@ final class AppSettings: ObservableObject {
         var id: String { rawValue }
     }
 
+    /// Çentiği olmayan ekranda kapalı şeklin davranışı.
+    enum NotchlessMode: String, CaseIterable, Identifiable {
+        case always, onHover, hidden
+        var id: String { rawValue }
+    }
+
     private let defaults = UserDefaults.standard
 
     /// `L(...)` her çizimde çağrıldığı için ana aktörden bağımsız, hızlı okunur kopya.
@@ -175,6 +181,11 @@ final class AppSettings: ObservableObject {
     /// Bir sonraki kısa/uzun mola otomatik başlasın mı?
     @Published var pomodoroAutoAdvance: Bool { didSet { defaults.set(pomodoroAutoAdvance, forKey: "settings.pomodoroAuto") } }
 
+    /// İki parmakla aşağı kaydırma ya da çift tıklama ekran görüntüsü aracını açar.
+    @Published var swipeOpensScreenshot: Bool { didSet { defaults.set(swipeOpensScreenshot, forKey: "settings.swipeScreenshot") } }
+    @Published var notchlessMode: NotchlessMode { didSet { defaults.set(notchlessMode.rawValue, forKey: "settings.notchless") } }
+    /// Tam ekran uygulamalarda fareyi üste götürmek paneli açmasın.
+    @Published var disabledInFullScreen: Bool { didSet { defaults.set(disabledInFullScreen, forKey: "settings.noFullScreen") } }
     /// Pano geçmişi diske yazılsın mı?
     @Published var clipboardSavesHistory: Bool {
         didSet {
@@ -207,6 +218,9 @@ final class AppSettings: ObservableObject {
         pomodoroBreak = d.object(forKey: "settings.pomodoroBreak") as? Int ?? 5
         pomodoroLongBreak = d.object(forKey: "settings.pomodoroLongBreak") as? Int ?? 15
         pomodoroAutoAdvance = d.object(forKey: "settings.pomodoroAuto") as? Bool ?? true
+        swipeOpensScreenshot = d.object(forKey: "settings.swipeScreenshot") as? Bool ?? true
+        notchlessMode = NotchlessMode(rawValue: d.string(forKey: "settings.notchless") ?? "") ?? .always
+        disabledInFullScreen = d.bool(forKey: "settings.noFullScreen")
         clipboardSavesHistory = d.object(forKey: "settings.clipboardSaves") as? Bool ?? true
         clipboardPaused = d.bool(forKey: "settings.clipboardPaused")
         clipboardExcludedApps = Set(d.stringArray(forKey: "settings.clipboardExcluded") ?? Self.defaultExcludedApps)

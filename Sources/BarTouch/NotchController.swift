@@ -71,6 +71,22 @@ final class NotchController {
     private var swipeFired = false
     private enum SwipeAxis { case horizontal, vertical }
     private var swipeAxis: SwipeAxis?
+    /// Görünmez yoklama penceresi: tam ekran alanlarına katılmaz, dolayısıyla etkin alanda
+    /// olmaması önde tam ekran bir uygulama olduğunu gösterir (izin gerektirmez).
+    private let spaceProbe: NSWindow = {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+                         styleMask: .borderless, backing: .buffered, defer: false)
+        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        w.alphaValue = 0
+        w.ignoresMouseEvents = true
+        w.isReleasedWhenClosed = false
+        return w
+    }()
+
+    /// "Gizle" kipinde görünmeyen çentik hiçbir harekete tepki vermez.
+    private var isIdleZoneDisabled: Bool {
+        !vm.hasPhysicalNotch && AppSettings.shared.notchlessMode == .hidden
+    }
 
     /// Açık paneldeki gölge vb. için şeffaf pay.
     private let padding = CGSize(width: 40, height: 30)
@@ -81,6 +97,7 @@ final class NotchController {
                              onFileDragEnter: { [weak self] in self?.openForDrop() })
         panel.contentView = NotchHostingView(rootView: root)
         reposition()
+        spaceProbe.orderFrontRegardless()
         installMonitors()
 
         ClipboardHistory.shared.onNewItem = { [weak self] item in self?.vm.show(.clip(item)) }
@@ -107,6 +124,7 @@ final class NotchController {
         }
         screen = s
         vm.notchSize = Self.notchSize(of: s)
+        vm.hasPhysicalNotch = s.safeAreaInsets.top > 0
 
         let size = CGSize(width: vm.maxOpenSize.width + padding.width,
                           height: vm.maxOpenSize.height + padding.height)
@@ -246,7 +264,8 @@ final class NotchController {
         if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             guard event.clickCount == 2 else { return event }
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.cameraRect().contains(NSEvent.mouseLocation) else { return false }
+                guard let self, AppSettings.shared.swipeOpensScreenshot, !self.isIdleZoneDisabled,
+                      self.cameraRect().contains(NSEvent.mouseLocation) else { return false }
                 self.openScreenshotTool()
                 return true
             }
@@ -275,7 +294,7 @@ final class NotchController {
     /// - İki parmakla yana (sağ = artır) ya da fare tekerleği: ses.
     private func handleScroll(_ event: NSEvent) -> Bool {
         // Açık paneldeki listeler normal kaydırılsın.
-        guard vm.state != .open, activeRect().contains(NSEvent.mouseLocation) else { return false }
+        guard vm.state != .open, !isIdleZoneDisabled, activeRect().contains(NSEvent.mouseLocation) else { return false }
         let scrollVolume = AppSettings.shared.scrollAdjustsVolume
 
         // Fare tekerleği: her tık sistem tuşları gibi 1/16 adım.
@@ -296,15 +315,16 @@ final class NotchController {
         let dy = event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
         let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
         // İlk belirgin harekete göre eksen kilitlenir; çapraz hareket iki işi birden yapmasın.
-        if swipeAxis == nil, abs(dx) + abs(dy) > 2 {
+        if swipeAxis == nil, abs(dx) + abs(dy) > 6 {
             swipeAxis = abs(dx) > abs(dy) ? .horizontal : .vertical
         }
         switch swipeAxis {
         case .horizontal?:
             if scrollVolume { LevelMonitor.shared.nudgeVolume(by: Float(dx) * 0.004) }
         case .vertical?:
+            guard AppSettings.shared.swipeOpensScreenshot else { break }
             swipeDistance += dy
-            if !swipeFired, swipeDistance > 40 {
+            if !swipeFired, swipeDistance > 60 {
                 swipeFired = true
                 openScreenshotTool()
             }
@@ -350,6 +370,7 @@ final class NotchController {
 
         switch vm.state {
         case .closed where inside:
+            if isIdleZoneDisabled || (AppSettings.shared.disabledInFullScreen && !spaceProbe.isOnActiveSpace) { break }
             vm.state = .hovering
             // "Tıklayınca aç" kipinde çentik yalnızca hafifçe büyür; bekleyince açılmaz.
             if vm.opensOnHover {

@@ -81,6 +81,8 @@ struct NotchView: View {
             }
         }
         .frame(width: size.width, height: size.height)
+        .opacity(NotchViewModel.hidesIdleShape(mode: settings.notchlessMode, hasNotch: vm.hasPhysicalNotch,
+                                               state: vm.state, hasPeek: vm.hasPeek) ? 0 : 1)
         .jelly(trigger: "\(vm.state)-\(vm.peekID)", amount: isOpen ? 1 : 0.6)
         .contentShape(Rectangle())
         .onTapGesture { if !isOpen { onOpen() } }

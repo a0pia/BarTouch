@@ -161,10 +161,15 @@ struct WallpaperTab: View {
         panel.allowedContentTypes = [.movie]
         panel.allowsMultipleSelection = false
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        wallpaper.userPaused = false
-        wallpaper.setVideo(url)
-        wallpaper.isEnabled = true
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                let wallpaper = WallpaperController.shared
+                wallpaper.userPaused = false
+                wallpaper.setVideo(url)
+                wallpaper.isEnabled = true
+            }
+        }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
