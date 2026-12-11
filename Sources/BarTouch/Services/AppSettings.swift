@@ -229,14 +229,17 @@ final class AppSettings: ObservableObject {
 
     // MARK: - Girişte başlat
 
+    /// Girişte başlatma ayarlanamazsa ayar satırının altında gösterilir.
+    @Published private(set) var loginError: String?
+
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
         set {
-            objectWillChange.send()
+            loginError = nil
             do {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
-                NSLog("BarTouch: girişte başlatma ayarlanamadı: \(error)")
+                loginError = error.localizedDescription
             }
         }
     }

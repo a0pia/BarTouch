@@ -72,6 +72,10 @@ struct FlatSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double = 0.05
+    var tint: Color?
+    /// VoiceOver'ın okuduğu ad.
+    var label = ""
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         GeometryReader { geo in
@@ -81,7 +85,7 @@ struct FlatSlider: View {
             let usable = geo.size.width - knob
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.12)).frame(height: 4)
-                Capsule().fill(Theme.glow).frame(width: knob / 2 + usable * f, height: 4)
+                Capsule().fill(tint ?? Theme.glow).frame(width: knob / 2 + usable * f, height: 4)
                 Circle().fill(.white)
                     .frame(width: knob, height: knob)
                     .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
@@ -92,10 +96,41 @@ struct FlatSlider: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 let raw = Double((drag.location.x - knob / 2) / max(usable, 1)) * span + range.lowerBound
                 let stepped = (raw / step).rounded() * step
-                value = min(range.upperBound, max(range.lowerBound, stepped))
+                set(stepped)
             })
         }
         .frame(height: 20)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(percentText(Int(((value - range.lowerBound) / (range.upperBound - range.lowerBound) * 100).rounded())))
+        .accessibilityAdjustableAction { direction in
+            let delta = (range.upperBound - range.lowerBound) / 16
+            set(direction == .increment ? value + delta : value - delta)
+        }
+    }
+
+    private func set(_ new: Double) {
+        value = min(range.upperBound, max(range.lowerBound, new))
+    }
+}
+
+/// Solda adı, sağda düz anahtar.
+struct LabeledToggle: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, isOn: Binding<Bool>) {
+        self.title = title
+        _isOn = isOn
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.85)
+            Spacer(minLength: 4)
+            FlatToggle(isOn: $isOn).accessibilityLabel(title)
+        }
     }
 }
 

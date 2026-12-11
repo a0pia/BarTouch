@@ -107,15 +107,15 @@ struct TimerTab: View {
                             .font(.system(size: 10)).foregroundStyle(.secondary)
                     }
                     HStack(spacing: 6) {
-                        IconButton(symbol: timer.isPaused ? "play.fill" : "pause.fill", size: 14) { timer.togglePause() }
+                        IconButton(symbol: timer.isPaused ? "play.fill" : "pause.fill", label: timer.isPaused ? L("Devam et", "Resume") : L("Duraklat", "Pause"), size: 14) { timer.togglePause() }
                             .help(timer.isPaused ? L("Devam et", "Resume") : L("Duraklat", "Pause"))
-                        IconButton(symbol: "plus", size: 12) { timer.add(minutes: 1) }
+                        IconButton(symbol: "plus", label: L("1 dakika ekle", "Add 1 minute"), size: 12) { timer.add(minutes: 1) }
                             .help(L("1 dakika ekle", "Add 1 minute"))
                         if timer.isPomodoro {
-                            IconButton(symbol: "forward.end.fill", size: 12) { withAnimation(.liquid) { timer.skip() } }
+                            IconButton(symbol: "forward.end.fill", label: L("Aşamayı atla", "Skip phase"), size: 12) { withAnimation(.liquid) { timer.skip() } }
                                 .help(L("Sıradaki aşamaya geç", "Skip to next phase"))
                         }
-                        IconButton(symbol: "stop.fill", size: 12) { withAnimation(.liquid) { timer.stop() } }
+                        IconButton(symbol: "stop.fill", label: L("Durdur", "Stop"), size: 12) { withAnimation(.liquid) { timer.stop() } }
                             .help(L("Durdur", "Stop"))
                     }
                 }
