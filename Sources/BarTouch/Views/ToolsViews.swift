@@ -46,7 +46,10 @@ private struct QuickSettingsCard: View {
                 }
             }
         }
-        .onAppear { quick.checkFocusShortcut() }
+        .onAppear {
+            quick.checkFocusShortcut()
+            quick.syncDesktopIcons()
+        }
     }
 
     private func toggle(_ title: String, _ symbol: String, isOn: Bool, tint: Color, action: @escaping () -> Void) -> some View {
