@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Panelin içinde açılan ayarlar.
 ///
@@ -76,6 +77,23 @@ struct SettingsContent: View {
                     .padding(.vertical, 10)
                 }
 
+                section(L("Pano", "Clipboard"),
+                        footer: L("Gizli işaretlenen öğeler diske yazılmaz; BarTouch yeniden başlayınca silinir.",
+                                  "Items marked hidden are never written to disk; they're gone after BarTouch restarts.")) {
+                    toggleRow(L("Pano geçmişini kaydet", "Save clipboard history to disk"), isOn: $settings.clipboardSavesHistory)
+                    toggleRow(L("Geçmişi duraklat", "Pause history"), isOn: $settings.clipboardPaused)
+                    row(L("Şu uygulamalardan kopyalananları kaydetme", "Don't record copies from")) {
+                        Button(L("Uygulama ekle", "Add app")) { addExcludedApp() }
+                            .buttonStyle(FlatButtonStyle())
+                    }
+                    ForEach(settings.clipboardExcludedApps.sorted(), id: \.self) { id in
+                        row(appName(id)) {
+                            Button(L("Kaldır", "Remove")) { settings.clipboardExcludedApps.remove(id) }
+                                .buttonStyle(FlatButtonStyle())
+                        }
+                    }
+                }
+
                 section("Pomodoro") {
                     stepperRow(L("Odak", "Focus"), value: $settings.pomodoroWork, range: 5...120, step: 5)
                     stepperRow(L("Kısa mola", "Short break"), value: $settings.pomodoroBreak, range: 1...30, step: 1)
@@ -115,6 +133,23 @@ struct SettingsContent: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+    }
+
+    /// Kurulu değilse paket kimliği gösterilir.
+    private func appName(_ bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
+        return FileManager.default.displayName(atPath: url.path)
+    }
+
+    private func addExcludedApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
+            MainActor.assumeIsolated { _ = AppSettings.shared.clipboardExcludedApps.insert(id) }
+        }
     }
 
     private func toggle(_ tab: NotchViewModel.Tab) {

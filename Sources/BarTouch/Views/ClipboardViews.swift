@@ -100,7 +100,7 @@ private struct ClipRow: View {
                         .frame(width: 18, height: 15)
                         .contentShape(Rectangle())
                 }
-                .help(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle (görmek için üzerine gelin)", "Hide (hover to reveal)"))
+                .help(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle (görmek için üzerine gelin; yeniden başlatınca silinir)", "Hide (hover to reveal; removed on restart)"))
                 Button { history.remove(item) } label: {
                     Image(systemName: "xmark").foregroundStyle(.secondary)
                         .frame(width: 18, height: 15)

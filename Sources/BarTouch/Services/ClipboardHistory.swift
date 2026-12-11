@@ -69,7 +69,12 @@ final class ClipboardHistory: ObservableObject {
     var onNewItem: ((ClipItem) -> Void)?
 
     private let maxItems = 40
-    private let pasteboard = NSPasteboard.general
+    private let pasteboard: NSPasteboard
+    private let storeURL: URL
+    /// Kapalıysa geçmiş yalnızca bellekte tutulur ve diskteki dosya silinir.
+    var savesToDisk: Bool {
+        didSet { if savesToDisk { save() } else { deleteStore() } }
+    }
     private var lastChangeCount: Int
     private var timer: Timer?
 
@@ -79,36 +84,56 @@ final class ClipboardHistory: ObservableObject {
         "com.agilebits.onepassword",
     ]
 
-    private static var storeURL: URL {
+    private static var defaultStoreURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BarTouch", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("clipboard.json")
     }
 
-    private init() {
+    init(storeURL: URL? = nil, pasteboard: NSPasteboard = .general, watches: Bool = true) {
+        self.storeURL = storeURL ?? Self.defaultStoreURL
+        self.pasteboard = pasteboard
+        savesToDisk = storeURL != nil || AppSettings.shared.clipboardSavesHistory
         lastChangeCount = pasteboard.changeCount
-        if let data = try? Data(contentsOf: Self.storeURL),
-           let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
+        if !savesToDisk {
+            deleteStore()
+        } else if let data = try? Data(contentsOf: self.storeURL),
+                  let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
             items = saved
+            // Önceki sürümlerin yazdığı gizli öğeler ve gevşek dosya izni hemen temizlensin.
+            save()
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        guard watches else { return }
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
         // Uygulama kapanırken bekleyen kayıt kaybolmasın (ör. az önce gizlenen/sabitlenen öğe).
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { ClipboardHistory.shared.flushSave() }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushSave() }
         }
     }
 
     // MARK: - İzleme
 
+    /// Duraklatılmışken, parola yöneticisi içeriklerinde ve hariç tutulan uygulamalarda kayıt yapılmaz.
+    static func shouldRecord(types: Set<String>, source: String?, paused: Bool, excluded: Set<String>) -> Bool {
+        if paused || !types.isDisjoint(with: ignoredTypes) { return false }
+        return source.map { !excluded.contains($0) } ?? true
+    }
+
     private func poll() {
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
 
-        let types = Set((pasteboard.types ?? []).map(\.rawValue))
-        guard types.isDisjoint(with: Self.ignoredTypes), let item = readCurrent() else { return }
+        let settings = AppSettings.shared
+        guard Self.shouldRecord(types: Set((pasteboard.types ?? []).map(\.rawValue)),
+                                source: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                                paused: settings.clipboardPaused,
+                                excluded: settings.clipboardExcludedApps),
+              let item = readCurrent() else { return }
         onNewItem?(insert(item))
     }
 
@@ -129,7 +154,7 @@ final class ClipboardHistory: ObservableObject {
 
     /// Eklenen ya da öne taşınan öğeyi döndürür (önceden gizli işaretlendiyse işaretiyle birlikte).
     @discardableResult
-    private func insert(_ item: ClipItem) -> ClipItem {
+    func insert(_ item: ClipItem) -> ClipItem {
         // Aynı içerik zaten varsa kopya oluşturma; en üste taşı.
         var stored = item
         if let i = items.firstIndex(where: { $0.kind == item.kind && $0.text == item.text
@@ -200,10 +225,11 @@ final class ClipboardHistory: ObservableObject {
 
     /// Bekleyen kaydı hemen ve eşzamanlı yazar.
     func flushSave() {
-        guard let work = saveWork, !work.isCancelled else { return }
+        guard savesToDisk, let work = saveWork, !work.isCancelled else { return }
         work.cancel()
         saveWork = nil
-        if let data = try? JSONEncoder().encode(items) { try? data.write(to: Self.storeURL, options: .atomic) }
+        let snapshot = items, url = storeURL
+        Self.saveQueue.sync { Self.write(snapshot, to: url) }
     }
 
     private var saveWork: DispatchWorkItem?
@@ -212,17 +238,31 @@ final class ClipboardHistory: ObservableObject {
     /// Geçmiş (görsellerle birlikte birkaç MB olabilir) art arda değişikliklerde bir kez ve
     /// arka planda kodlanıp yazılır; ana iş parçacığı ve animasyonlar takılmaz.
     private func save() {
+        guard savesToDisk else { return }
         saveWork?.cancel()
         let snapshot = items
-        let url = Self.storeURL
+        let url = storeURL
         let work = DispatchWorkItem {
-            Self.saveQueue.async {
-                guard let data = try? JSONEncoder().encode(snapshot) else { return }
-                try? data.write(to: url, options: .atomic)
-            }
+            Self.saveQueue.async { Self.write(snapshot, to: url) }
         }
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    /// Gizli işaretli öğeler diske hiç yazılmaz; dosyayı yalnızca kullanıcı okuyabilir.
+    nonisolated private static func write(_ items: [ClipItem], to url: URL) {
+        let files = FileManager.default
+        try? files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(items.filter { !$0.isSecret }),
+              (try? data.write(to: url, options: .atomic)) != nil else { return }
+        try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    private func deleteStore() {
+        saveWork?.cancel()
+        saveWork = nil
+        let url = storeURL
+        Self.saveQueue.sync { try? FileManager.default.removeItem(at: url) }
     }
 
     /// Geçmişi şişirmemek için görselleri en fazla 800 px'e küçültüp PNG olarak saklar.
