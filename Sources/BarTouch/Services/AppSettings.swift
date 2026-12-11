@@ -129,7 +129,7 @@ final class AppSettings: ObservableObject {
         var id: String { rawValue }
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
     /// `L(...)` her çizimde çağrıldığı için ana aktörden bağımsız, hızlı okunur kopya.
     nonisolated private static let currentValues = OSAllocatedUnfairLock(initialState: (
@@ -210,8 +210,8 @@ final class AppSettings: ObservableObject {
     private static let defaultExcludedApps = ["com.apple.keychainaccess", "com.apple.Passwords",
                                               "com.1password.1password", "com.bitwarden.desktop"]
 
-    private init() {
-        let d = UserDefaults.standard
+    init(defaults d: UserDefaults = .standard) {
+        defaults = d
         language = AppLanguage(rawValue: d.string(forKey: "settings.language") ?? "") ?? .en
         theme = Self.currentTheme
         scrollAdjustsVolume = d.object(forKey: "settings.scrollVolume") as? Bool ?? true
