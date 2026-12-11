@@ -56,7 +56,6 @@ final class NotchController {
                              onFileDragEnter: { [weak self] in self?.openForDrop() })
         panel.contentView = NotchHostingView(rootView: root)
         reposition()
-        panel.orderFrontRegardless()
         installMonitors()
 
         ClipboardHistory.shared.onNewItem = { [weak self] item in self?.vm.show(.clip(item)) }
@@ -75,7 +74,12 @@ final class NotchController {
     // MARK: - Konumlandırma
 
     private func reposition() {
-        let s = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        // Kapak kapanıp harici ekran çıkarken bir an hiç ekran olmayabilir.
+        guard let s = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first else {
+            screen = nil
+            panel.orderOut(nil)
+            return
+        }
         screen = s
         vm.notchSize = Self.notchSize(of: s)
 
@@ -83,6 +87,7 @@ final class NotchController {
                           height: vm.maxOpenSize.height + padding.height)
         let origin = CGPoint(x: s.frame.midX - size.width / 2, y: s.frame.maxY - size.height)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
     }
 
     private static func notchSize(of s: NSScreen) -> CGSize {
