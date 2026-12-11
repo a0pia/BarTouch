@@ -62,6 +62,8 @@ final class TimerController: ObservableObject {
     private var tick: Timer?
     private let settings = AppSettings.shared
 
+    init() {}
+
     func remaining(at date: Date = Date()) -> TimeInterval {
         if let pausedRemaining { return pausedRemaining }
         guard let endsAt else { return 0 }
