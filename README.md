@@ -15,14 +15,15 @@ English is the default language. Türkçe can be selected in Settings. [Türkçe
 | **Liquid volume & brightness HUD** | Change the volume, screen brightness or keyboard light and a GPU-rendered liquid bar flows out of the notch. Two-finger swipe sideways (or use the mouse wheel) over the notch to change the volume, or drag the bar. |
 | **File shelf** | Drag files onto the notch to park them, then drag them out into any window later or send them with AirDrop. |
 | **Calendar** | Month view with event dots, your next events with a *Join* button for Zoom / Meet / Teams links, and a reminder in the notch a few minutes before a meeting. |
-| **Timer & Pomodoro** | Quick timers and Pomodoro cycles; the time left stays visible next to the camera while the panel is closed. |
+| **Timer, Pomodoro & stopwatch** | Three modes in one tab: quick timers, Pomodoro cycles with adjustable focus and break lengths, and a stopwatch with laps. While one is running, a small counter hangs just below the notch; click it to open the tab. |
+| **Volume mixer** | Set the volume of each app separately, like the Windows volume mixer: turn the browser down while Spotify stays loud, or mute one app. Levels are remembered per app. Works per app, not per browser tab, because browsers play every tab through one process. Requires macOS 14.2+. |
 | **Media** | Spotify and Apple Music controls with album-art colors, a live “now playing” strip beside the notch. |
 | **Clipboard history** | The last 40 texts, images and files you copied, with search and rich text; pin items, or hide them (hidden items are never written to disk). Pause history or exclude apps in Settings. |
 | **Tools** | Dark mode, stay awake, hide desktop icons, Focus (via Shortcuts), on-demand CPU / GPU / memory / network stats, and a screen color picker that copies HEX codes. |
 | **Mirror** | A quick camera check before a call. The camera only runs while the tab is open (hidden by default). |
 | **Live wallpaper** | Play a video as your desktop wallpaper; pauses on battery, in Low Power Mode and when the desktop is covered. |
 | **Apps, sound & Bluetooth** | Pinned app launcher, output device and keyboard backlight controls, connect paired Bluetooth devices. |
-| **Settings in the notch** | The panel stretches down to show settings: themes (Blue, Burgundy, Ocean, Violet, Emerald, Amber), panel opacity, animation level, hover or click to open, visible tabs, language and more. |
+| **Settings in the notch** | The panel stretches down to show settings: themes (Blue, White, Ocean, Violet, Emerald, Amber), panel opacity, animation level, hover or click to open, visible tabs, language and more. |
 
 ## Screenshots
 
@@ -40,6 +41,7 @@ English is the default language. Türkçe can be selected in Settings. [Türkçe
 - **SwiftUI + AppKit**, no third-party dependencies, built with Swift Package Manager (Command Line Tools are enough, Xcode is not required).
 - **Metal shaders compiled at runtime** for the liquid drop and volume bar (signed-distance-field metaballs at the display's refresh rate). This way the GPU effects work without Xcode's `metal` compiler.
 - **Liquid Glass** tab selection on macOS 26, `MeshGradient`, `TextRenderer` glyph animations and new SF Symbol effects on macOS 15+, with fallbacks for macOS 14.
+- **Core Audio process taps** for the volume mixer: an app's sound is captured, its original output muted, and played back at the chosen level. Closing BarTouch restores every app's normal volume.
 - Respects *Reduce Motion* and Low Power Mode; continuous animations run on Core Animation instead of redrawing SwiftUI views every frame.
 
 ## Requirements
@@ -68,6 +70,7 @@ Each permission is requested only when you first use the feature that needs it.
 | Calendar | Calendars |
 | Mirror | Camera |
 | Bluetooth tab | Bluetooth |
+| Volume mixer | Screen & System Audio Recording (the app's sound is only re-played at the chosen level, never recorded or saved) |
 
 **Old LiveWallpaper app:** the live wallpaper is now built into BarTouch. If you installed the standalone LiveWallpaper app, remove it so you don't get two video windows on the desktop.
 
@@ -118,7 +121,8 @@ Varsayılan dil İngilizcedir; **Türkçe, Ayarlar › Genel › Dil** bölümü
 - **Sıvı ses/parlaklık göstergesi:** GPU'da çizilen sıvı çubuk; çentik üzerinde iki parmakla yana kaydırarak ya da çubuğu sürükleyerek ses ayarı.
 - **Dosya rafı:** Dosyaları çentiğe sürükleyip bırakın, sonra başka pencereye sürükleyin ya da AirDrop ile gönderin.
 - **Takvim:** Aylık görünüm, sıradaki etkinlikler, toplantı bağlantısı için *Katıl* düğmesi ve toplantıdan önce çentikte uyarı.
-- **Zamanlayıcı ve Pomodoro:** Panel kapalıyken kalan süre kameranın yanında görünür.
+- **Zamanlayıcı, Pomodoro ve kronometre:** Tek sekmede üç mod; Pomodoro'da odak ve mola süreleri ayarlanır, kronometre tur kaydeder. Biri çalışırken çentiğin hemen altında küçük bir sayaç görünür; tıklayınca sekme açılır.
+- **Ses karıştırıcı:** Windows'taki gibi her uygulamanın sesini ayrı ayarlayın; tarayıcıyı kısıp Spotify'ı yüksek tutun ya da bir uygulamayı sessize alın. Ayar uygulama başınadır (tarayıcı sekmeleri ayrı ayarlanamaz). macOS 14.2+ ve "Ekran ve Sistem Sesi Kaydı" izni gerekir; ses kaydedilmez, yalnızca seçilen düzeyde yeniden çalınır.
 - **Medya, pano geçmişi, araçlar** (karanlık mod, uyanık tut, masaüstü simgeleri, Odak, isteğe bağlı sistem durumu, renk seçici), **ayna**, **canlı duvar kağıdı**, **uygulamalar, ses ve Bluetooth**.
 - **Ayarlar çentikte:** Panel aşağı doğru uzar; tema, opaklık, animasyon yoğunluğu, açılış şekli, sekmeler ve dil.
 
