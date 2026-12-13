@@ -26,13 +26,18 @@ extension Notification.Name {
 
 /// Uygulamanın vurgu rengi: çentik parıltısı, damla, halkalar, göstergeler ve düğmeler.
 enum AppTheme: String, CaseIterable, Identifiable {
-    case blue, burgundy, ocean, violet, emerald, amber
+    case blue, white, ocean, violet, emerald, amber
     var id: String { rawValue }
+
+    /// Kayıtlı değeri okur. Eski "burgundy" (bordo) teması yerini beyaz temaya bıraktı.
+    init?(stored: String) {
+        self.init(rawValue: stored == "burgundy" ? "white" : stored)
+    }
 
     var title: String {
         switch self {
         case .blue: return L("Mavi", "Blue")
-        case .burgundy: return L("Bordo", "Burgundy")
+        case .white: return L("Beyaz", "White")
         case .ocean: return L("Okyanus", "Ocean")
         case .violet: return L("Mor", "Violet")
         case .emerald: return L("Zümrüt", "Emerald")
@@ -44,7 +49,8 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var deepNS: NSColor {
         switch self {
         case .blue: return NSColor(srgbRed: 0.05, green: 0.27, blue: 0.70, alpha: 1)
-        case .burgundy: return NSColor(srgbRed: 0.50, green: 0.04, blue: 0.14, alpha: 1)
+        // Dolgularda beyaz yazı okunsun diye orta gri.
+        case .white: return NSColor(srgbRed: 0.42, green: 0.42, blue: 0.44, alpha: 1)
         case .ocean: return NSColor(srgbRed: 0.05, green: 0.45, blue: 0.75, alpha: 1)
         case .violet: return NSColor(srgbRed: 0.38, green: 0.16, blue: 0.72, alpha: 1)
         case .emerald: return NSColor(srgbRed: 0.04, green: 0.45, blue: 0.30, alpha: 1)
@@ -56,7 +62,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var glowNS: NSColor {
         switch self {
         case .blue: return NSColor(srgbRed: 0.27, green: 0.58, blue: 1.00, alpha: 1)
-        case .burgundy: return NSColor(srgbRed: 0.86, green: 0.22, blue: 0.34, alpha: 1)
+        case .white: return NSColor(srgbRed: 0.96, green: 0.96, blue: 0.98, alpha: 1)
         case .ocean: return NSColor(srgbRed: 0.25, green: 0.85, blue: 1.00, alpha: 1)
         case .violet: return NSColor(srgbRed: 0.72, green: 0.48, blue: 1.00, alpha: 1)
         case .emerald: return NSColor(srgbRed: 0.25, green: 0.90, blue: 0.62, alpha: 1)
@@ -68,7 +74,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var secondNS: NSColor {
         switch self {
         case .blue: return NSColor(srgbRed: 0.40, green: 0.82, blue: 1.00, alpha: 1)
-        case .burgundy: return NSColor(srgbRed: 0.98, green: 0.42, blue: 0.40, alpha: 1)
+        case .white: return NSColor(srgbRed: 0.74, green: 0.76, blue: 0.80, alpha: 1)
         case .ocean: return NSColor(srgbRed: 0.65, green: 0.45, blue: 1.00, alpha: 1)
         case .violet: return NSColor(srgbRed: 0.95, green: 0.45, blue: 0.85, alpha: 1)
         case .emerald: return NSColor(srgbRed: 0.55, green: 0.95, blue: 0.35, alpha: 1)
@@ -144,7 +150,7 @@ final class AppSettings: ObservableObject {
     nonisolated private static let currentValues = OSAllocatedUnfairLock(initialState: (
         // Varsayılan dil İngilizce; Türkçe (ya da sistem dili) ayarlardan seçilir.
         language: AppLanguage(rawValue: UserDefaults.standard.string(forKey: "settings.language") ?? "")?.resolved ?? AppLanguage.en,
-        theme: AppTheme(rawValue: UserDefaults.standard.string(forKey: "settings.theme") ?? "") ?? .blue
+        theme: AppTheme(stored: UserDefaults.standard.string(forKey: "settings.theme") ?? "") ?? .blue
     ))
 
     nonisolated static var currentLanguage: AppLanguage {
