@@ -140,3 +140,25 @@ Varsayılan dil İngilizcedir; **Türkçe, Ayarlar › Genel › Dil** bölümü
 ```
 
 **Odak düğmesi:** Kısayollar uygulamasında **`BarTouch Focus`** adlı, *Odak'ı Ayarla* eylemi *Aç/Kapat* olan bir kısayol oluşturun.
+
+---
+
+## What's new · Yenilikler
+
+Added since 0.2.0; the full list is in [CHANGELOG.md](CHANGELOG.md). · 0.2.0'dan sonra eklenenler; tam liste [CHANGELOG.md](CHANGELOG.md) dosyasında.
+
+**Volume mixer · Ses karıştırıcı:** Set each app's volume on its own: turn the browser down while Spotify stays loud, or mute one app. · Her uygulamanın ses düzeyini ayrı değiştirin: tarayıcıyı kısıp Spotify'ı yüksek tutun ya da bir uygulamayı sessize alın.
+
+<p align="center">
+  <img src="assets/whatsnew-mixer.png" alt="Volume mixer tab: system volume and a slider with a mute button for each app" width="100%">
+</p>
+
+**Pomodoro, stopwatch and the counter below the notch · Pomodoro, kronometre ve çentiğin altındaki sayaç:** Focus and break lengths are set in the tab; the stopwatch keeps laps; whatever is running stays visible under the camera. · Odak ve mola süreleri sekmeden ayarlanır; kronometre tur kaydeder; çalışan sayaç kameranın altında görünür.
+
+| | |
+|---|---|
+| <img src="assets/whatsnew-pomodoro.png" alt="Pomodoro mode with rounds and adjustable focus and break lengths"> | <img src="assets/whatsnew-stopwatch.png" alt="Stopwatch mode with laps, the fastest in green and the slowest in red"> |
+
+<p align="center">
+  <img src="assets/whatsnew-counter.png" alt="A small counter hanging below the closed notch" width="100%">
+</p>
