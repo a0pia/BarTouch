@@ -245,6 +245,8 @@ private class ShaderView: NSView {
         guard window != nil else { return }
         updateDrawableSize()
         let l = displayLink(target: self, selector: #selector(step))
+        // ProMotion ekranlarda 120 Hz çiz.
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
     }

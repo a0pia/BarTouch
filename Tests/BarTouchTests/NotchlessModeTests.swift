@@ -41,7 +41,7 @@ struct TabOverflowTests {
     @Test func extraTabsMoveToTheMenu() {
         let split = NotchViewModel.splitTabs(Tab.allCases, selected: .home, limit: 10)
         #expect(split.bar.count == 9)
-        #expect(split.overflow.count == 2)
+        #expect(split.overflow.count == Tab.allCases.count - 9)
         #expect(split.bar + split.overflow == Tab.allCases)
     }
 

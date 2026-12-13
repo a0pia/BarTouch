@@ -22,6 +22,7 @@
     <key>NSCameraUsageDescription</key><string>BarTouch shows a camera preview while the Mirror tab is open.</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
     <key>NSCalendarsUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>BarTouch changes the volume of each app separately in the Volume mixer tab. Audio is only adjusted and played back, never recorded or saved.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>BarTouch uses Bluetooth to list and connect your paired devices.</string>
 </dict>
 </plist>
