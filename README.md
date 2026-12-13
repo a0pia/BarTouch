@@ -8,6 +8,8 @@
 
 English is the default language. Türkçe can be selected in Settings. [Türkçe açıklama aşağıda ↓](#türkçe)
 
+What's new: see [CHANGELOG.md](CHANGELOG.md).
+
 ## Features
 
 | | |
@@ -125,6 +127,8 @@ Varsayılan dil İngilizcedir; **Türkçe, Ayarlar › Genel › Dil** bölümü
 - **Ses karıştırıcı:** Windows'taki gibi her uygulamanın sesini ayrı ayarlayın; tarayıcıyı kısıp Spotify'ı yüksek tutun ya da bir uygulamayı sessize alın. Ayar uygulama başınadır (tarayıcı sekmeleri ayrı ayarlanamaz). macOS 14.2+ ve "Ekran ve Sistem Sesi Kaydı" izni gerekir; ses kaydedilmez, yalnızca seçilen düzeyde yeniden çalınır.
 - **Medya, pano geçmişi, araçlar** (karanlık mod, uyanık tut, masaüstü simgeleri, Odak, isteğe bağlı sistem durumu, renk seçici), **ayna**, **canlı duvar kağıdı**, **uygulamalar, ses ve Bluetooth**.
 - **Ayarlar çentikte:** Panel aşağı doğru uzar; tema, opaklık, animasyon yoğunluğu, açılış şekli, sekmeler ve dil.
+
+**Yenilikler:** [CHANGELOG.md](CHANGELOG.md) dosyasının Türkçe bölümünde.
 
 **Ekran görüntüleri** yukarıdaki *Screenshots* bölümünde.
 
