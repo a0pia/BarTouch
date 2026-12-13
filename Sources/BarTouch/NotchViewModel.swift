@@ -57,7 +57,7 @@ final class NotchViewModel: ObservableObject {
     enum State { case closed, hovering, open }
 
     enum Tab: String, CaseIterable {
-        case home, launcher, media, clipboard, shelf, timer, tools, mirror, controls, wallpaper, bluetooth
+        case home, launcher, media, clipboard, shelf, timer, tools, mirror, controls, mixer, wallpaper, bluetooth
 
         var symbol: String {
             switch self {
@@ -70,6 +70,7 @@ final class NotchViewModel: ObservableObject {
             case .tools: return "wand.and.stars"
             case .mirror: return "person.crop.square.fill"
             case .controls: return "slider.horizontal.3"
+            case .mixer: return "slider.vertical.3"
             case .wallpaper: return "photo.artframe"
             case .bluetooth: return "dot.radiowaves.left.and.right"
             }
@@ -86,6 +87,7 @@ final class NotchViewModel: ObservableObject {
             case .tools: return L("Araçlar", "Tools")
             case .mirror: return L("Ayna", "Mirror")
             case .controls: return L("Ses ve klavye", "Sound & keyboard")
+            case .mixer: return L("Ses karıştırıcı", "Volume mixer")
             case .wallpaper: return L("Canlı duvar kağıdı", "Live wallpaper")
             case .bluetooth: return "Bluetooth"
             }
@@ -94,7 +96,11 @@ final class NotchViewModel: ObservableObject {
 
     private let settings = AppSettings.shared
 
-    @Published var state: State = .closed
+    @Published var state: State = .closed {
+        didSet {
+            if state == .open, oldValue != .open { PanelAppearance.openedAt = Date() }
+        }
+    }
     @Published var tab: Tab = .media {
         didSet {
             let all = Tab.allCases
@@ -214,6 +220,13 @@ final class NotchViewModel: ObservableObject {
     }
     var showsTimerBar: Bool { state != .open && !hasPeek && timerActive }
 
+    /// Zamanlayıcı, Pomodoro ya da kronometre çalışırken çentiğin hemen altındaki küçük sayaç.
+    @Published var miniCounterActive = false
+    let miniCounterHeight: CGFloat = 16
+    /// Küçük sayacın tıklama alanı genişliği (sayaç yazısı kadar dar, çentikten küçük).
+    let miniCounterWidth: CGFloat = 84
+    var showsMiniCounter: Bool { miniCounterActive && state != .open && !hasPeek }
+
     /// Ana çentiğin (kamera kısmının) boyutu; şeritler bundan bağımsızdır.
     var currentSize: CGSize {
         if state != .open, hasPeek { return peekSize }
@@ -277,6 +290,11 @@ final class NotchViewModel: ObservableObject {
             }
         case .bluetooth:
             if tick % 3 == 0 { BluetoothController.shared.refresh() }
+        case .mixer:
+            if tick % 2 == 0 {
+                AudioMixer.shared.refresh()
+                AudioController.shared.refresh()
+            }
         }
     }
 }

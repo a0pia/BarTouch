@@ -113,7 +113,7 @@ struct ArtworkBackdrop: View {
 
     var body: some View {
         if #available(macOS 15.0, *) {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !(animating && motion.allowsAmbient))) { context in
+            TimelineView(.animation(minimumInterval: 1 / 120, paused: !(animating && motion.allowsAmbient))) { context in
                 let t = Float(context.date.timeIntervalSinceReferenceDate)
                 MeshGradient(width: 3, height: 3, points: meshPoints(t), colors: palette.grid,
                              smoothsColors: true)

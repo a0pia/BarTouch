@@ -45,12 +45,18 @@ final class MotionPolicy: ObservableObject {
 // MARK: - Sıvı yaylar
 
 extension Animation {
-    /// Ana sıvı hareket: yumuşak, hafif taşan, yarıda kesilince akıcı devam eden yay.
-    static let liquid = Animation.spring(response: 0.55, dampingFraction: 0.7, blendDuration: 0.25)
-    /// Küçük öğeler için daha çevik sıvı yay.
-    static let liquidSnappy = Animation.spring(response: 0.38, dampingFraction: 0.72, blendDuration: 0.2)
-    /// Kapanma gibi sakin hareketler için yumuşak yay.
-    static let liquidSoft = Animation.spring(response: 0.48, dampingFraction: 0.86, blendDuration: 0.3)
+    // Değerler, Dynamic Island tarzı çentik uygulamalarının (boring.notch vb.) kullandığı yaylardan.
+    /// Ana hareket: hafif taşan, yarıda kesilince akıcı devam eden yay.
+    static let liquid = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
+    /// Küçük öğeler için daha çevik yay.
+    static let liquidSnappy = Animation.interactiveSpring(response: 0.32, dampingFraction: 0.76, blendDuration: 0)
+    /// Kapanma gibi sakin hareketler için taşmasız yay.
+    static let liquidSoft = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
+
+    /// Çentiğin panele dönüşmesi (genişlik ve yükseklik birlikte).
+    static let islandOpen = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
+    /// Panelin çentiğe geri dönmesi; taşma yok.
+    static let islandClose = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
 }
 
 // MARK: - Jöle titreşimi
@@ -71,15 +77,12 @@ private struct Jelly<Trigger: Equatable & SendableMetatype>: ViewModifier {
         return content.keyframeAnimator(initialValue: JellyValues(), trigger: trigger) { view, v in
             view.scaleEffect(x: v.x, y: v.y, anchor: .top)
         } keyframes: { _ in
-            KeyframeTrack(\.x) {
-                SpringKeyframe(1 + 0.07 * amount, duration: 0.16)
-                SpringKeyframe(1 - 0.03 * amount, duration: 0.22)
-                SpringKeyframe(1.0, duration: 0.45, spring: .smooth)
-            }
+            // Yalnızca dikeyde: yandan esneme yok, aşağı doğru uzayıp yerine oturur
+            // (negatif miktarda yukarı toplanır).
             KeyframeTrack(\.y) {
-                SpringKeyframe(1 - 0.1 * amount, duration: 0.16)
-                SpringKeyframe(1 + 0.04 * amount, duration: 0.22)
-                SpringKeyframe(1.0, duration: 0.45, spring: .smooth)
+                SpringKeyframe(1 + 0.05 * amount, duration: 0.2)
+                SpringKeyframe(1 - 0.02 * amount, duration: 0.22)
+                SpringKeyframe(1.0, duration: 0.4, spring: .smooth)
             }
         }
     }
@@ -93,10 +96,25 @@ extension View {
 
 // MARK: - Görünürken kademeli belirme
 
-/// Görünüm eklendiğinde verilen gecikmeyle bulanıklıktan, aşağıdan ve küçükten gelerek belirir.
+/// Panelin açıldığı an. Kademeli belirme yalnızca açılıştan hemen sonra eklenen öğelerde oynar;
+/// sekme değiştirirken kartlar bir an kaybolup tek tek geri gelmesin.
+@MainActor
+enum PanelAppearance {
+    static var openedAt = Date.distantPast
+    static var isOpening: Bool { Date().timeIntervalSince(openedAt) < 0.35 }
+}
+
+/// Başlangıçta görünür mü: açılış sırasında eklenen öğe gizli başlar ve kademeli belirir;
+/// sonradan eklenen (sekme değişimi) öğe doğrudan görünür başlar.
+final class AppearFlag: ObservableObject {
+    @Published var on: Bool
+    @MainActor init() { on = !PanelAppearance.isOpening }
+}
+
+/// Panel açılırken eklenen öğe verilen gecikmeyle yukarıdan kayıp solarak belirir.
 private struct StaggeredAppear: ViewModifier {
     let delay: Double
-    @StateObject private var shown = ViewFlag()
+    @StateObject private var shown = AppearFlag()
     @ObservedObject private var motion = MotionPolicy.shared
 
     func body(content: Content) -> some View {
@@ -104,13 +122,15 @@ private struct StaggeredAppear: ViewModifier {
         let moves = !motion.reduceMotion && !shown.on
         return content
             .opacity(shown.on ? 1 : 0)
-            // Damla gibi: önce dikeyde basık ve yatayda geniş, sonra yerine oturur.
-            .scaleEffect(x: moves ? 1.06 : 1, y: moves ? 0.7 : 1, anchor: .top)
-            .offset(y: moves ? -14 : 0)
+            // Üstten kısa bir kaymayla yerine oturur; öğeler sırayla gelir. Ölçekleme yok ki
+            // sekme değişirken kartların boyutu oynamasın.
+            .offset(y: moves ? -10 : 0)
             // Bulanıklık yok: panel açılırken onlarca öğeye aynı anda bulanıklık uygulamak
             // ekran dışı çizim geçişleri demek ve açılışta takılmaya yol açıyordu.
             .onAppear {
-                let animation: Animation = motion.reduceMotion ? .easeOut(duration: 0.2) : .liquid.delay(delay)
+                guard !shown.on else { return }
+                let animation: Animation = motion.reduceMotion ? .easeOut(duration: 0.2)
+                    : .liquid.delay(delay)
                 withAnimation(animation) { shown.on = true }
             }
     }
@@ -145,10 +165,46 @@ extension AnyTransition {
         )
     }
 
+    /// Dynamic Island içerik geçişi: çentik büyürken içerik belirir, üstten hafifçe kayıp biraz
+    /// büyüyerek yerine oturur; kapanırken hızla küçülüp söner (içerik çentiğe "emilir").
+    static var islandContent: AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: IslandModifier(progress: 0), identity: IslandModifier(progress: 1))
+                .animation(.islandOpen.delay(0.04)),
+            removal: .modifier(active: IslandModifier(progress: 0, removal: true), identity: IslandModifier(progress: 1, removal: true))
+                .animation(.easeIn(duration: 0.14))
+        )
+    }
+
+    /// Sekme değişimi: boyut değişmez (ölçekleme yok); yeni sekme geçiş yönünden kısa bir kaymayla
+    /// bulanıklıktan netleşir, eskisi ters yöne kayarak söner.
+    static func tabSwitch(edge: Edge) -> AnyTransition {
+        let dx: CGFloat = edge == .leading ? -24 : 24
+        // Bulanıklık yok: iki sekmeyi aynı anda bulanıklaştırmak geçişi takıltıyordu.
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(x: dx)),
+            removal: .opacity.combined(with: .offset(x: -dx))
+        )
+    }
+
     static var blurPop: AnyTransition {
         .modifier(active: BlurModifier(radius: 8), identity: BlurModifier(radius: 0))
             .combined(with: .opacity)
             .combined(with: .scale(scale: 0.8, anchor: .top))
+    }
+}
+
+private struct IslandModifier: ViewModifier {
+    let progress: CGFloat
+    var removal = false
+
+    func body(content: Content) -> some View {
+        // Bulanıklık yok: bütün panel içeriğine bulanıklık uygulamak her karede ekran dışı çizim
+        // demek ve açılışı takıltıyordu. Ölçek + kayma + solma GPU'da ucuzdur, 120 Hz akar.
+        content
+            .scaleEffect(removal ? 0.94 + 0.06 * progress : 0.9 + 0.1 * progress, anchor: .top)
+            .offset(y: (1 - progress) * (removal ? -6 : -14))
+            .opacity(progress)
     }
 }
 

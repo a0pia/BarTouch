@@ -210,6 +210,12 @@ final class NotchController {
                                      width: bar.width,
                                      height: bar.height + 1))
         }
+        if vm.showsMiniCounter {
+            // Çentiğin altındaki küçük sayaç (tıklanabilsin diye).
+            let height = vm.notchSize.height + vm.miniCounterHeight
+            rect = rect.union(NSRect(x: s.frame.midX - vm.miniCounterWidth / 2, y: s.frame.maxY - height,
+                                     width: vm.miniCounterWidth, height: height + 1))
+        }
         if vm.showsLiveActivity {
             let bar = vm.liveBarSize
             rect = rect.union(NSRect(x: s.frame.midX - vm.notchSize.width / 2,
@@ -235,10 +241,14 @@ final class NotchController {
 
     private func startLiveFeatures() {
         let timer = TimerController.shared
-        timer.$endsAt.combineLatest(timer.$pausedRemaining)
-            .map { $0 != nil || $1 != nil }
+        let timerRunning = timer.$endsAt.combineLatest(timer.$pausedRemaining).map { $0 != nil || $1 != nil }
+        // Geri sayım, Pomodoro ve kronometre çentiğin altındaki küçük sayaçta görünür
+        // (kameranın solundaki şerit artık kullanılmıyor).
+        let stopwatch = Stopwatch.shared
+        timerRunning.combineLatest(stopwatch.$startedAt, stopwatch.$accumulated)
+            .map { running, started, accumulated in running || started != nil || accumulated > 0 }
             .removeDuplicates()
-            .sink { [weak self] active in self?.vm.timerActive = active }
+            .sink { [weak self] active in self?.vm.miniCounterActive = active }
             .store(in: &subscriptions)
 
         // Sekme gizlenince seçili sekme görünür bir sekmeye geçsin.
