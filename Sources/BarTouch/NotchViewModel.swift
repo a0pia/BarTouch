@@ -57,7 +57,7 @@ final class NotchViewModel: ObservableObject {
     enum State { case closed, hovering, open }
 
     enum Tab: String, CaseIterable {
-        case home, launcher, media, clipboard, shelf, timer, tools, mirror, controls, wallpaper, bluetooth
+        case home, launcher, media, clipboard, shelf, timer, tools, mirror, controls, mixer, wallpaper, bluetooth
 
         var symbol: String {
             switch self {
@@ -70,6 +70,7 @@ final class NotchViewModel: ObservableObject {
             case .tools: return "wand.and.stars"
             case .mirror: return "person.crop.square.fill"
             case .controls: return "slider.horizontal.3"
+            case .mixer: return "slider.vertical.3"
             case .wallpaper: return "photo.artframe"
             case .bluetooth: return "dot.radiowaves.left.and.right"
             }
@@ -86,6 +87,7 @@ final class NotchViewModel: ObservableObject {
             case .tools: return L("Araçlar", "Tools")
             case .mirror: return L("Ayna", "Mirror")
             case .controls: return L("Ses ve klavye", "Sound & keyboard")
+            case .mixer: return L("Ses karıştırıcı", "Volume mixer")
             case .wallpaper: return L("Canlı duvar kağıdı", "Live wallpaper")
             case .bluetooth: return "Bluetooth"
             }
@@ -94,7 +96,11 @@ final class NotchViewModel: ObservableObject {
 
     private let settings = AppSettings.shared
 
-    @Published var state: State = .closed
+    @Published var state: State = .closed {
+        didSet {
+            if state == .open, oldValue != .open { PanelAppearance.openedAt = Date() }
+        }
+    }
     @Published var tab: Tab = .media {
         didSet {
             let all = Tab.allCases
@@ -113,11 +119,13 @@ final class NotchViewModel: ObservableObject {
     /// Kapalı çentikte kısa süre gösterilen bildirim.
     @Published private(set) var peek: Peek?
     /// Spotify'da çalan şarkı; kapalı çentiğin sağında küçük gösterilir.
-    @Published var nowPlaying: SpotifyTrack?
+    @Published var nowPlaying: MediaTrack?
     /// Zamanlayıcı çalışıyor mu (kapalı çentiğin solunda geri sayım şeridi).
     @Published var timerActive = false
     /// Panelin üzerine dosya sürükleniyor.
     @Published var isDropTargeted = false
+    /// Ekranda fiziksel bir çentik var mı?
+    @Published var hasPhysicalNotch = true
     private var peekWork: DispatchWorkItem?
     /// Görünümlerin paneli kapatmasını isteyebilmesi için (ör. uygulama açıldıktan sonra).
     var requestClose: (() -> Void)?
@@ -135,6 +143,37 @@ final class NotchViewModel: ObservableObject {
     var dwellDuration: TimeInterval { settings.dwellDuration }
     var closeDelay: TimeInterval { settings.closeDelay }
     var opensOnHover: Bool { settings.openMode == .hover }
+
+    /// Çentiksiz ekranda boştaki siyah şekil menü başlıklarını kapatmasın diye gizlenebilir.
+    static func hidesIdleShape(mode: AppSettings.NotchlessMode, hasNotch: Bool, state: State, hasPeek: Bool) -> Bool {
+        guard !hasNotch, state != .open, !hasPeek else { return false }
+        switch mode {
+        case .always: return false
+        case .onHover: return state == .closed
+        case .hidden: return true
+        }
+    }
+
+    func cycleTab(by offset: Int) {
+        let tabs = visibleTabs
+        let i = tabs.firstIndex(of: tab) ?? 0
+        withAnimation(.liquid) { tab = tabs[(i + offset + tabs.count) % tabs.count] }
+    }
+
+    /// ⌘1…⌘9: görünen sekmeler arasından sırayla seçer.
+    func selectTab(number: Int) {
+        let tabs = visibleTabs
+        guard number >= 1, number <= tabs.count else { return }
+        withAnimation(.liquid) { tab = tabs[number - 1] }
+    }
+
+    /// Üst şeride sığmayan sekmeler "⋯" menüsüne gider; seçili sekme her zaman şeritte kalır.
+    static func splitTabs(_ tabs: [Tab], selected: Tab, limit: Int) -> (bar: [Tab], overflow: [Tab]) {
+        guard tabs.count > limit else { return (tabs, []) }
+        var bar = Array(tabs.prefix(limit - 1))
+        if !bar.contains(selected), tabs.contains(selected) { bar[bar.count - 1] = selected }
+        return (bar, tabs.filter { !bar.contains($0) })
+    }
 
     /// Ayarlarda gizlenmemiş sekmeler (en az biri her zaman görünür).
     var visibleTabs: [Tab] {
@@ -180,6 +219,13 @@ final class NotchViewModel: ObservableObject {
         CGSize(width: notchSize.width + timerLeftWidth, height: notchSize.height)
     }
     var showsTimerBar: Bool { state != .open && !hasPeek && timerActive }
+
+    /// Zamanlayıcı, Pomodoro ya da kronometre çalışırken çentiğin hemen altındaki küçük sayaç.
+    @Published var miniCounterActive = false
+    let miniCounterHeight: CGFloat = 16
+    /// Küçük sayacın tıklama alanı genişliği (sayaç yazısı kadar dar, çentikten küçük).
+    let miniCounterWidth: CGFloat = 84
+    var showsMiniCounter: Bool { miniCounterActive && state != .open && !hasPeek }
 
     /// Ana çentiğin (kamera kısmının) boyutu; şeritler bundan bağımsızdır.
     var currentSize: CGSize {
@@ -235,7 +281,8 @@ final class NotchViewModel: ObservableObject {
         case .launcher:
             if tick % 2 == 0 { AppLauncher.shared.refreshRunning() }
         case .media:
-            SpotifyController.shared.refresh()
+            // Arada bir eşitlenir (Spotify'dan sarma bildirim yayınlamaz); diğer saniyelerde yerelde ilerler.
+            if tick % 10 == 0 { MediaCenter.shared.refresh() } else { MediaCenter.shared.active.advance() }
         case .controls:
             if tick % 2 == 0 {
                 AudioController.shared.refresh()
@@ -243,6 +290,11 @@ final class NotchViewModel: ObservableObject {
             }
         case .bluetooth:
             if tick % 3 == 0 { BluetoothController.shared.refresh() }
+        case .mixer:
+            if tick % 2 == 0 {
+                AudioMixer.shared.refresh()
+                AudioController.shared.refresh()
+            }
         }
     }
 }

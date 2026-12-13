@@ -1,7 +1,16 @@
+import ApplicationServices
 import SwiftUI
 
+/// Arama kutusunun metni (`@State` bu araç zincirinde derlenmediği için).
+final class ClipSearch: ObservableObject {
+    @Published var query = ""
+}
+
 struct ClipboardTab: View {
+    /// Öğeye tıklanınca (yapıştırma açıksa) panelin kapanması için.
+    var onPaste: () -> Void = {}
     @ObservedObject private var history = ClipboardHistory.shared
+    @StateObject private var search = ClipSearch()
 
     private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
@@ -12,6 +21,11 @@ struct ClipboardTab: View {
                     Label(L("Pano geçmişi", "Clipboard history"), systemImage: "doc.on.clipboard")
                         .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                     Text("\(history.items.count)").font(.system(size: 11)).foregroundStyle(.tertiary)
+                    TextField(L("Ara", "Search"), text: $search.query)
+                        .textFieldStyle(.plain).font(.system(size: 11))
+                        .padding(.horizontal, 8).frame(width: 130, height: 20)
+                        .background(.white.opacity(0.08), in: Capsule())
+                        .accessibilityLabel(L("Panoda ara", "Search clipboard"))
                     Spacer()
                     if history.items.contains(where: { !$0.isPinned }) {
                         Button(L("Temizle", "Clear")) { history.clear() }
@@ -24,11 +38,11 @@ struct ClipboardTab: View {
                     EmptyState(symbol: "doc.on.clipboard", title: L("Henüz bir şey kopyalanmadı", "Nothing copied yet"),
                                detail: L("⌘C ile kopyaladığınız metin, görsel ve dosyalar burada görünür.", "Text, images and files you copy with ⌘C appear here."))
                 } else {
-                    let items = history.sortedItems
+                    let items = ClipboardHistory.filter(history.sortedItems, query: search.query)
                     ScrollView(showsIndicators: false) {
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                ClipRow(item: item, justCopied: history.justCopiedID == item.id)
+                                ClipRow(item: item, justCopied: history.justCopiedID == item.id, onPaste: onPaste)
                                     .staggeredAppear(min(index, 8), step: 0.03, base: 0.08)
                                     .transition(.blurPop)
                             }
@@ -45,6 +59,7 @@ struct ClipboardTab: View {
 private struct ClipRow: View {
     let item: ClipItem
     let justCopied: Bool
+    let onPaste: () -> Void
     @StateObject private var hovering = ViewFlag()
     /// Gizle'ye basıldığında fare zaten satırın üzerindedir; içerik o an açık kalırsa gizleme çalışmıyor
     /// gibi görünür. Fare satırdan çıkıp yeniden gelene kadar içerik kapalı tutulur.
@@ -76,7 +91,13 @@ private struct ClipRow: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { history.copy(item) }
+            .onTapGesture {
+                history.copy(item)
+                if AppSettings.shared.clipboardPastes, AXIsProcessTrusted() {
+                    onPaste()
+                    ClipboardHistory.pasteIntoFrontApp()
+                }
+            }
             .help(L("Tekrar kopyalamak için tıklayın", "Click to copy again"))
 
             VStack(spacing: 0) {
@@ -89,6 +110,7 @@ private struct ClipRow: View {
                         .contentShape(Rectangle())
                 }
                 .help(item.isPinned ? L("Sabitlemeyi kaldır", "Unpin") : L("Sabitle", "Pin"))
+                .accessibilityLabel(item.isPinned ? L("Sabitlemeyi kaldır", "Unpin") : L("Sabitle", "Pin"))
                 Button {
                     // Gizlerken içerik hemen kapansın; görmek için fare çıkıp tekrar gelmeli.
                     if !item.isSecret { revealArmed.on = false }
@@ -100,13 +122,15 @@ private struct ClipRow: View {
                         .frame(width: 18, height: 15)
                         .contentShape(Rectangle())
                 }
-                .help(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle (görmek için üzerine gelin)", "Hide (hover to reveal)"))
+                .help(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle (görmek için üzerine gelin; yeniden başlatınca silinir)", "Hide (hover to reveal; removed on restart)"))
+                .accessibilityLabel(item.isSecret ? L("Gizlemeyi kaldır", "Unhide") : L("Gizle", "Hide"))
                 Button { history.remove(item) } label: {
                     Image(systemName: "xmark").foregroundStyle(.secondary)
                         .frame(width: 18, height: 15)
                         .contentShape(Rectangle())
                 }
                 .help(L("Sil", "Delete"))
+                .accessibilityLabel(L("Sil", "Delete"))
             }
             .buttonStyle(.plain)
             .font(.system(size: 10, weight: .semibold))

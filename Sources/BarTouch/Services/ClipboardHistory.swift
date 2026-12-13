@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 struct ClipItem: Identifiable, Codable, Equatable {
     enum Kind: String, Codable { case text, image, file }
@@ -7,16 +8,20 @@ struct ClipItem: Identifiable, Codable, Equatable {
     let kind: Kind
     var text: String?
     var imageData: Data?
+    /// Diskteki görselin dosya adı; yalnızca kayıtta kullanılır.
+    var imageFile: String?
     var filePaths: [String]?
+    /// Biçimli metin (RTF/HTML); geri kopyalanırken düz metinle birlikte yazılır. Anahtar: pano türü.
+    var rich: [String: Data]?
     var date: Date
     var isPinned = false
     /// Gizli işaretlenen öğe (şifre vb.) üzerine gelinene kadar bulanık gösterilir.
     var isSecret = false
 
     init(id: UUID, kind: Kind, text: String? = nil, imageData: Data? = nil, filePaths: [String]? = nil,
-         date: Date, isPinned: Bool = false, isSecret: Bool = false) {
+         rich: [String: Data]? = nil, date: Date, isPinned: Bool = false, isSecret: Bool = false) {
         self.id = id; self.kind = kind; self.text = text; self.imageData = imageData
-        self.filePaths = filePaths; self.date = date; self.isPinned = isPinned; self.isSecret = isSecret
+        self.filePaths = filePaths; self.rich = rich; self.date = date; self.isPinned = isPinned; self.isSecret = isSecret
     }
 
     // Yeni alanlar eklendikçe eski kayıtlar da açılabilsin diye bayraklar isteğe bağlı okunur.
@@ -26,7 +31,9 @@ struct ClipItem: Identifiable, Codable, Equatable {
         kind = try c.decode(Kind.self, forKey: .kind)
         text = try c.decodeIfPresent(String.self, forKey: .text)
         imageData = try c.decodeIfPresent(Data.self, forKey: .imageData)
+        imageFile = try c.decodeIfPresent(String.self, forKey: .imageFile)
         filePaths = try c.decodeIfPresent([String].self, forKey: .filePaths)
+        rich = try c.decodeIfPresent([String: Data].self, forKey: .rich)
         date = try c.decode(Date.self, forKey: .date)
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         isSecret = try c.decodeIfPresent(Bool.self, forKey: .isSecret) ?? false
@@ -69,7 +76,12 @@ final class ClipboardHistory: ObservableObject {
     var onNewItem: ((ClipItem) -> Void)?
 
     private let maxItems = 40
-    private let pasteboard = NSPasteboard.general
+    private let pasteboard: NSPasteboard
+    private let storeURL: URL
+    /// Kapalıysa geçmiş yalnızca bellekte tutulur ve diskteki dosya silinir.
+    var savesToDisk: Bool {
+        didSet { if savesToDisk { save() } else { deleteStore() } }
+    }
     private var lastChangeCount: Int
     private var timer: Timer?
 
@@ -79,37 +91,109 @@ final class ClipboardHistory: ObservableObject {
         "com.agilebits.onepassword",
     ]
 
-    private static var storeURL: URL {
+    private static var defaultStoreURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BarTouch", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("clipboard.json")
     }
 
-    private init() {
+    init(storeURL: URL? = nil, pasteboard: NSPasteboard = .general, watches: Bool = true) {
+        self.storeURL = storeURL ?? Self.defaultStoreURL
+        self.pasteboard = pasteboard
+        savesToDisk = storeURL != nil || AppSettings.shared.clipboardSavesHistory
         lastChangeCount = pasteboard.changeCount
-        if let data = try? Data(contentsOf: Self.storeURL),
-           let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
-            items = saved
+        if !savesToDisk {
+            deleteStore()
+        } else if let data = try? Data(contentsOf: self.storeURL),
+                  let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
+            let clips = Self.clipsDirectory(for: self.storeURL)
+            items = saved.map { item in
+                var item = item
+                if let name = item.imageFile { item.imageData = try? Data(contentsOf: clips.appendingPathComponent(name)) }
+                item.imageFile = nil
+                return item
+            }
+            // Önceki sürümlerin yazdığı gizli öğeler ve gevşek dosya izni hemen temizlensin.
+            save()
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        guard watches else { return }
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
         // Uygulama kapanırken bekleyen kayıt kaybolmasın (ör. az önce gizlenen/sabitlenen öğe).
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { ClipboardHistory.shared.flushSave() }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushSave() }
         }
     }
 
     // MARK: - İzleme
 
+    /// Duraklatılmışken, parola yöneticisi içeriklerinde ve hariç tutulan uygulamalarda kayıt yapılmaz.
+    static func shouldRecord(types: Set<String>, source: String?, paused: Bool, excluded: Set<String>) -> Bool {
+        if paused || !types.isDisjoint(with: ignoredTypes) { return false }
+        return source.map { !excluded.contains($0) } ?? true
+    }
+
     private func poll() {
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
 
-        let types = Set((pasteboard.types ?? []).map(\.rawValue))
-        guard types.isDisjoint(with: Self.ignoredTypes), let item = readCurrent() else { return }
-        onNewItem?(insert(item))
+        let settings = AppSettings.shared
+        guard Self.shouldRecord(types: Set((pasteboard.types ?? []).map(\.rawValue)),
+                                source: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                                paused: settings.clipboardPaused,
+                                excluded: settings.clipboardExcludedApps) else { return }
+        if let item = readCurrent() {
+            onNewItem?(insert(item))
+        } else {
+            readImage()
+        }
+    }
+
+    /// Panel kapandıktan hemen sonra öndeki uygulamaya ⌘V gönderir.
+    static func pasteIntoFrontApp() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            let source = CGEventSource(stateID: .combinedSessionState)
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)
+                event?.flags = .maskCommand
+                event?.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
+    /// Biçimli metin türleri (RTF, HTML); çok büyük olanlar geçmişi şişirmesin diye atlanır.
+    static func richTypes(on pasteboard: NSPasteboard) -> [String: Data] {
+        var found: [String: Data] = [:]
+        for type in [NSPasteboard.PasteboardType.rtf, .html] {
+            if let data = pasteboard.data(forType: type), data.count < 512_000 { found[type.rawValue] = data }
+        }
+        return found
+    }
+
+    /// Arama kutusu: metin, dosya adları ve yollar üzerinde büyük/küçük harfe bakmadan.
+    static func filter(_ items: [ClipItem], query: String) -> [ClipItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return items }
+        return items.filter { item in
+            ([item.text] + (item.filePaths ?? []).map { Optional($0) }).contains { $0?.localizedCaseInsensitiveContains(q) == true }
+        }
+    }
+
+    /// Büyük görsellerin çözülüp küçültülmesi ana iş parçacığını ve çentik animasyonlarını tıkamasın.
+    private func readImage() {
+        guard let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
+                ?? NSImage(pasteboard: pasteboard)?.tiffRepresentation else { return }
+        let change = lastChangeCount
+        Task {
+            let png = await Task.detached(priority: .utility) { Self.downscaledPNG(data, maxPixel: 800) }.value
+            // Bu arada pano yeniden değiştiyse sonuç eskidir.
+            guard let png, change == pasteboard.changeCount else { return }
+            onNewItem?(insert(ClipItem(id: UUID(), kind: .image, imageData: png, date: .now)))
+        }
     }
 
     private func readCurrent() -> ClipItem? {
@@ -119,17 +203,14 @@ final class ClipboardHistory: ObservableObject {
         }
         if let text = pasteboard.string(forType: .string),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return ClipItem(id: UUID(), kind: .text, text: text, date: .now)
-        }
-        if let image = NSImage(pasteboard: pasteboard), let png = Self.thumbnailPNG(image) {
-            return ClipItem(id: UUID(), kind: .image, imageData: png, date: .now)
+            return ClipItem(id: UUID(), kind: .text, text: text, rich: Self.richTypes(on: pasteboard), date: .now)
         }
         return nil
     }
 
     /// Eklenen ya da öne taşınan öğeyi döndürür (önceden gizli işaretlendiyse işaretiyle birlikte).
     @discardableResult
-    private func insert(_ item: ClipItem) -> ClipItem {
+    func insert(_ item: ClipItem) -> ClipItem {
         // Aynı içerik zaten varsa kopya oluşturma; en üste taşı.
         var stored = item
         if let i = items.firstIndex(where: { $0.kind == item.kind && $0.text == item.text
@@ -157,6 +238,7 @@ final class ClipboardHistory: ObservableObject {
         switch item.kind {
         case .text:
             pasteboard.setString(item.text ?? "", forType: .string)
+            for (type, data) in item.rich ?? [:] { pasteboard.setData(data, forType: NSPasteboard.PasteboardType(type)) }
         case .image:
             if let data = item.imageData, let image = NSImage(data: data) { pasteboard.writeObjects([image]) }
         case .file:
@@ -165,7 +247,7 @@ final class ClipboardHistory: ObservableObject {
         // Kendi yazdığımız değişikliği yeni öğe sanmasın.
         lastChangeCount = pasteboard.changeCount
         insert(ClipItem(id: item.id, kind: item.kind, text: item.text, imageData: item.imageData,
-                        filePaths: item.filePaths, date: .now, isPinned: item.isPinned, isSecret: item.isSecret))
+                        filePaths: item.filePaths, rich: item.rich, date: .now, isPinned: item.isPinned, isSecret: item.isSecret))
 
         justCopiedID = item.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
@@ -200,10 +282,11 @@ final class ClipboardHistory: ObservableObject {
 
     /// Bekleyen kaydı hemen ve eşzamanlı yazar.
     func flushSave() {
-        guard let work = saveWork, !work.isCancelled else { return }
+        guard savesToDisk, let work = saveWork, !work.isCancelled else { return }
         work.cancel()
         saveWork = nil
-        if let data = try? JSONEncoder().encode(items) { try? data.write(to: Self.storeURL, options: .atomic) }
+        let snapshot = items, url = storeURL
+        Self.saveQueue.sync { Self.write(snapshot, to: url) }
     }
 
     private var saveWork: DispatchWorkItem?
@@ -212,30 +295,73 @@ final class ClipboardHistory: ObservableObject {
     /// Geçmiş (görsellerle birlikte birkaç MB olabilir) art arda değişikliklerde bir kez ve
     /// arka planda kodlanıp yazılır; ana iş parçacığı ve animasyonlar takılmaz.
     private func save() {
+        guard savesToDisk else { return }
         saveWork?.cancel()
         let snapshot = items
-        let url = Self.storeURL
+        let url = storeURL
         let work = DispatchWorkItem {
-            Self.saveQueue.async {
-                guard let data = try? JSONEncoder().encode(snapshot) else { return }
-                try? data.write(to: url, options: .atomic)
-            }
+            Self.saveQueue.async { Self.write(snapshot, to: url) }
         }
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
-    /// Geçmişi şişirmemek için görselleri en fazla 800 px'e küçültüp PNG olarak saklar.
-    private static func thumbnailPNG(_ image: NSImage) -> Data? {
-        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let scale = min(1, 800 / CGFloat(max(cg.width, cg.height)))
-        let w = Int(CGFloat(cg.width) * scale), h = Int(CGFloat(cg.height) * scale)
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let scaled = ctx.makeImage() else { return nil }
-        return NSBitmapImageRep(cgImage: scaled).representation(using: .png, properties: [:])
+    nonisolated private static func clipsDirectory(for url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent("clips", isDirectory: true)
+    }
+
+    /// Gizli işaretli öğeler diske hiç yazılmaz; görseller ayrı dosyalardadır ve yalnızca kullanıcı okuyabilir.
+    nonisolated private static func write(_ items: [ClipItem], to url: URL) {
+        let files = FileManager.default
+        let clips = clipsDirectory(for: url)
+        try? files.createDirectory(at: clips, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var kept: Set<String> = []
+        let stored = items.filter { !$0.isSecret }.map { item in
+            var item = item
+            guard let data = item.imageData else { return item }
+            let name = "\(item.id.uuidString).png"
+            let file = clips.appendingPathComponent(name)
+            if !files.fileExists(atPath: file.path) {
+                // Yazılamazsa görsel JSON içinde kalır, kaybolmaz.
+                guard (try? data.write(to: file, options: .atomic)) != nil else { return item }
+                try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            }
+            kept.insert(name)
+            item.imageFile = name
+            item.imageData = nil
+            return item
+        }
+        do {
+            try JSONEncoder().encode(stored).write(to: url, options: .atomic)
+        } catch {
+            Log.clipboard.error("Geçmiş yazılamadı: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        for name in (try? files.contentsOfDirectory(atPath: clips.path)) ?? [] where !kept.contains(name) {
+            try? files.removeItem(at: clips.appendingPathComponent(name))
+        }
+    }
+
+    private func deleteStore() {
+        saveWork?.cancel()
+        saveWork = nil
+        let url = storeURL
+        Self.saveQueue.sync {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: Self.clipsDirectory(for: url))
+        }
+    }
+
+    /// Geçmişi şişirmemek için görselleri en fazla `maxPixel` boyutuna küçültüp PNG yapar.
+    nonisolated static func downscaledPNG(_ data: Data, maxPixel: Int) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
     }
 }

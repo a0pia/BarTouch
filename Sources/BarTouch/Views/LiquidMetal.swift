@@ -191,7 +191,7 @@ private final class MetalFX {
         do {
             library = try device.makeLibrary(source: shaderSource, options: nil)
         } catch {
-            NSLog("BarTouch: Metal shader'ları derlenemedi, SwiftUI yedekleri kullanılacak: \(error)")
+            Log.system.error("Metal shader'ları derlenemedi, SwiftUI yedekleri kullanılacak: \(error.localizedDescription, privacy: .public)")
             return nil
         }
         self.device = device
@@ -245,6 +245,8 @@ private class ShaderView: NSView {
         guard window != nil else { return }
         updateDrawableSize()
         let l = displayLink(target: self, selector: #selector(step))
+        // ProMotion ekranlarda 120 Hz çiz.
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
     }

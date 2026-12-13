@@ -18,15 +18,17 @@ final class ArtworkStore: ObservableObject {
     @Published private(set) var palettes: [URL: ArtworkPalette] = [:]
     private var loading: Set<URL> = []
     private var order: [URL] = []
+    private var failedAt: [URL: Date] = [:]
     private let limit = 24
 
     func load(_ url: URL?) {
-        guard let url, images[url] == nil, !loading.contains(url) else { return }
+        guard let url, images[url] == nil, !loading.contains(url),
+              Date().timeIntervalSince(failedAt[url] ?? .distantPast) > 60 else { return }
         loading.insert(url)
         Task {
             defer { loading.remove(url) }
             guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = NSImage(data: data) else { return }
+                  let image = NSImage(data: data) else { failedAt[url] = Date(); return }
             let palette = await Task.detached(priority: .utility) { Self.palette(from: data) }.value
             images[url] = image
             if let palette { palettes[url] = palette }
@@ -111,7 +113,7 @@ struct ArtworkBackdrop: View {
 
     var body: some View {
         if #available(macOS 15.0, *) {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !(animating && motion.allowsAmbient))) { context in
+            TimelineView(.animation(minimumInterval: 1 / 120, paused: !(animating && motion.allowsAmbient))) { context in
                 let t = Float(context.date.timeIntervalSinceReferenceDate)
                 MeshGradient(width: 3, height: 3, points: meshPoints(t), colors: palette.grid,
                              smoothsColors: true)

@@ -3,6 +3,9 @@ import UniformTypeIdentifiers
 
 struct NotchView: View {
     @ObservedObject var vm: NotchViewModel
+    static let openTopRadius: CGFloat = 10
+    static let openBottomRadius: CGFloat = 14
+
     /// Çentiğe tıklanınca (ya da bildirime) paneli açar.
     let onOpen: () -> Void
     /// Panelin üzerine dosya sürüklenince rafı açar.
@@ -14,20 +17,34 @@ struct NotchView: View {
     private var isOpen: Bool { vm.state == .open }
     private var isHovering: Bool { vm.state == .hovering }
 
+    /// Raf sekmesi gizliyken dosya bırakma kabul edilmez; görünmeyen bir rafa eklenmesin.
+    private var shelfEnabled: Bool { !settings.hiddenTabs.contains(NotchViewModel.Tab.shelf.rawValue) }
+
     var body: some View {
         let size = vm.currentSize
 
-        let shape = NotchShape(topRadius: isOpen ? 14 : 6, bottomRadius: isOpen ? 28 : vm.hasPeek ? 16 : isHovering ? 13 : 10)
+        let shape = NotchShape(topRadius: isOpen ? Self.openTopRadius : 6,
+                               bottomRadius: isOpen ? Self.openBottomRadius : vm.hasPeek ? 14 : isHovering ? 12 : 10)
 
         ZStack(alignment: .top) {
-            // Kapalıyken tam siyah (fiziksel çentikle kaynaşır); açıkken arkası bulanık, hafif şeffaf.
-            shape
-                .fill(.black.opacity(isOpen ? vm.openOpacity : 1))
+            // İki parça: kameranın hizasında tam siyah üst şerit (fiziksel çentikle kaynaşır) ve altında
+            // koyu gri gövde. Kapalıyken gövde de siyahtır; açılırken griye geçer. Arkası bulanık, hafif şeffaf.
+            ZStack(alignment: .top) {
+                Color(white: isOpen ? 0.025 : 0).opacity(isOpen ? vm.openOpacity : 1)
+                Color.black
+                    .frame(height: vm.notchSize.height)
+                    .overlay(alignment: .bottom) {
+                        // İki parçayı ayıran ince, keskin çizgi.
+                        Rectangle().fill(.white.opacity(isOpen ? 0.07 : 0)).frame(height: 1)
+                    }
+            }
+            .clipShape(shape)
                 .background {
                     if isOpen {
                         // Bulanık arka plan ve dış gölge AppKit'te çizilir (bkz. PanelBackdrop):
                         // SwiftUI maskesiyle kırpılan bulanıklık, panel yeniden çizildikçe gidip geliyordu.
-                        PanelBackdrop(topRadius: 14, bottomRadius: 28, inset: PanelBackdrop.shadowRoom)
+                        PanelBackdrop(topRadius: Self.openTopRadius, bottomRadius: Self.openBottomRadius,
+                                      inset: PanelBackdrop.shadowRoom)
                             .padding(-PanelBackdrop.shadowRoom)
                             .allowsHitTesting(false)
                             .transition(.opacity)
@@ -51,10 +68,16 @@ struct NotchView: View {
             if isOpen {
                 ExpandedContent(vm: vm)
                     .padding(.horizontal, 30)
-                    .opacity(vm.isClosingSoon ? 0.55 : 1)
-                    .scaleEffect(vm.isClosingSoon ? 0.98 : 1, anchor: .top)
+                    // İçerik her zaman panelin son boyutunda yerleşir: çentik büyürken ya da sekme değişirken
+                    // öğeler yeniden boyutlanıp kaymaz. Maske/şekil kırpması kullanılmaz: AppKit tabanlı
+                    // görünümler (not kutusu, kaydırılan listeler) maske altında titreyip bir an kayboluyordu.
+                    .frame(width: vm.openSize.width, height: vm.openSize.height, alignment: .top)
+                    // Fare panelden çıkınca kapanacağını hafif soluklaşarak gösterir (küçülme yok, titremesin).
+                    .opacity(vm.isClosingSoon ? 0.7 : 1)
                     .animation(.easeInOut(duration: 0.35), value: vm.isClosingSoon)
-                    .transition(.blurPop)
+                    // Dynamic Island gibi: içerik çentik büyürken bulanıklıktan netleşip üstten kayarak gelir,
+                    // kapanırken bulanıklaşarak kaybolur.
+                    .transition(.islandContent)
             } else if let peek = vm.peek {
                 Group {
                     switch peek {
@@ -65,7 +88,7 @@ struct NotchView: View {
                     }
                 }
                 .id(vm.peekID)
-                .transition(.blurPop)
+                .transition(.islandContent)
             }
 
             if isHovering && vm.opensOnHover {
@@ -77,8 +100,31 @@ struct NotchView: View {
                     .transition(.opacity)
             }
         }
+        // Dynamic Island morfu: çentik genişlik ve yükseklikte aynı anda, tek bir yayla büyür.
+        // Açılış hafif yaylı (biraz taşar), kapanış taşmasız.
         .frame(width: size.width, height: size.height)
-        .jelly(trigger: "\(vm.state)-\(vm.peekID)", amount: isOpen ? 1 : 0.6)
+        .opacity(NotchViewModel.hidesIdleShape(mode: settings.notchlessMode, hasNotch: vm.hasPhysicalNotch,
+                                               state: vm.state, hasPeek: vm.hasPeek || vm.miniCounterActive) ? 0 : 1)
+        .overlay(alignment: .bottom) {
+            // Pomodoro / kronometre: çentiğin altından sarkan, yalnızca yazısı kadar geniş küçük sayaç.
+            // Tıklayınca zamanlayıcı sekmesi açılır.
+            if vm.showsMiniCounter && !(isHovering && vm.opensOnHover) {
+                MiniCounter()
+                    .padding(.horizontal, 8)
+                    .frame(height: vm.miniCounterHeight)
+                    .background(UnevenRoundedRectangle(bottomLeadingRadius: 7, bottomTrailingRadius: 7, style: .continuous)
+                        .fill(.black))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        vm.tab = .timer
+                        onOpen()
+                    }
+                    // Çentiğin alt kenarından aşağı sarkar (kameranın arkasında kalıp görünmez olmasın).
+                    // Üstteki 1 pt çentikle örtüşür, arada çizgi kalmaz.
+                    .offset(y: vm.miniCounterHeight - 1)
+                    .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .top)))
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { if !isOpen { onOpen() } }
         .overlay(alignment: .top) {
@@ -105,19 +151,20 @@ struct NotchView: View {
             }
         }
         // Dosya sürüklenince raf açılır; bırakılan dosyalar rafa eklenir.
-        .onDrop(of: [UTType.fileURL], isTargeted: Binding(
+        .onDrop(of: shelfEnabled ? [UTType.fileURL] : [], isTargeted: Binding(
             get: { vm.isDropTargeted },
             set: { targeted in
                 vm.isDropTargeted = targeted
                 if targeted { onFileDragEnter() }
             })) { providers in
-            ShelfStore.shared.add(providers: providers)
+            shelfEnabled && ShelfStore.shared.add(providers: providers)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(isOpen ? .liquid : .liquidSoft, value: vm.state)
+        .animation(isOpen ? .islandOpen : .islandClose, value: vm.state)
         .animation(.liquid, value: vm.peekID)
         .animation(.liquid, value: vm.showsLiveActivity)
         .animation(.liquid, value: vm.showsTimerBar)
+        .animation(.liquid, value: vm.miniCounterActive)
         .animation(.liquid, value: vm.showsSettings)
         .preferredColorScheme(.dark)
         .tint(Theme.glow)
@@ -130,7 +177,7 @@ struct NotchView: View {
 /// Kapalı çentikte, kameranın sağında duran şarkı şeridi: kapak, ekolayzer ve şarkı adı.
 /// Arka planı şeffaftır; kamera kısmının siyahını ana çentik çizer, sağ taraf menü çubuğuyla kaynaşır.
 private struct NowPlayingBar: View {
-    let track: SpotifyTrack
+    let track: MediaTrack
     let notchSize: CGSize
     let rightWidth: CGFloat
     let onTap: () -> Void
@@ -188,12 +235,13 @@ private struct ExpandedContent: View {
     var body: some View {
         VStack(spacing: 10) {
             // Üst şerit: sekmeler fiziksel çentiğin iki yanına bölünür, böylece hiçbiri kameranın altında kalmaz.
-            let tabs = vm.visibleTabs
+            let split = NotchViewModel.splitTabs(vm.visibleTabs, selected: vm.tab, limit: 10)
+            let tabs = split.bar
             // Sol tarafta sağdakinden bir fazla sekme olabilir; sağda pil, ayarlar ve çıkış düğmeleri de var.
             let leftTabs = Array(tabs.prefix((tabs.count + 1) / 2)), rightTabs = Array(tabs.dropFirst((tabs.count + 1) / 2))
             // Her yanın genişliği çentiğe göre hesaplanır; düğmeler sığmazsa küçülür.
             let side = max(0, (vm.openSize.width - 60 - vm.notchSize.width) / 2 - 6)
-            let trailingControls: CGFloat = 112
+            let trailingControls: CGFloat = split.overflow.isEmpty ? 112 : 134
             let tabWidth = max(18, min(30, min(side / CGFloat(max(leftTabs.count, 1)),
                                                (side - trailingControls) / CGFloat(max(rightTabs.count, 1))) - 2))
             HStack(spacing: 0) {
@@ -208,6 +256,19 @@ private struct ExpandedContent: View {
                 HStack(spacing: 2) {
                     ForEach(Array(rightTabs.enumerated()), id: \.element) { index, tab in
                         tabButton(tab, width: tabWidth).staggeredAppear(leftTabs.count + index, step: 0.035)
+                    }
+                    if !split.overflow.isEmpty {
+                        Menu {
+                            ForEach(split.overflow, id: \.self) { tab in
+                                Button { withAnimation(.liquid) { vm.tab = tab } } label: { Label(tab.title, systemImage: tab.symbol) }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
+                                .frame(width: 22, height: vm.notchSize.height)
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .help(L("Diğer sekmeler", "More tabs"))
+                        .accessibilityLabel(L("Diğer sekmeler", "More tabs"))
                     }
                     Spacer(minLength: 4)
                     BatteryBadge()
@@ -262,7 +323,7 @@ private struct ExpandedContent: View {
                     case .home: HomeTab()
                     case .launcher: LauncherTab { vm.requestClose?() }
                     case .media: MediaTab()
-                    case .clipboard: ClipboardTab()
+                    case .clipboard: ClipboardTab(onPaste: { vm.requestClose?() })
                     case .shelf: ShelfTab(isTargeted: vm.isDropTargeted)
                     case .timer: TimerTab()
                     case .tools: ToolsTab {
@@ -273,13 +334,17 @@ private struct ExpandedContent: View {
                     case .mirror: MirrorTab()
                     case .wallpaper: WallpaperTab()
                     case .controls: ControlsTab()
+                    case .mixer: MixerTab()
                     case .bluetooth: BluetoothTab()
                     }
                 }
+                // Her sekme aynı sabit alanı kaplar; geçiş sırasında iki sekme üst üste binse de
+                // alan büyümez, panelden taşmaz.
+                .frame(width: contentSize.width, height: contentSize.height)
                 .id(vm.tab)
-                .transition(.blurSlide(edge: vm.tabEdge))
+                .transition(.tabSwitch(edge: vm.tabEdge))
                 }
-                .frame(maxHeight: .infinity)
+                .frame(width: contentSize.width, height: contentSize.height)
                 .clipped()
                 .staggeredAppear(3, step: 0.04)
                 .padding(.bottom, 14)
@@ -288,6 +353,12 @@ private struct ExpandedContent: View {
         }
         // Force Touch trackpad'de sekme değişince hafif bir tık hissi.
         .sensoryFeedback(.selection, trigger: vm.tab)
+    }
+
+    /// Sekme içeriğinin sabit alanı: panel eksi yan boşluklar, üst şerit, aradaki boşluk ve alt boşluk.
+    private var contentSize: CGSize {
+        CGSize(width: max(0, vm.openSize.width - 60),
+               height: max(0, vm.openSize.height - vm.notchSize.height - 10 - 14))
     }
 
     private func tabButton(_ tab: NotchViewModel.Tab, width: CGFloat) -> some View {
@@ -330,7 +401,9 @@ private struct TabButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.bouncy)
-        .hoverLift(1.12, highlight: false)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .hoverLift(1.12)
         .help(tab.title)
     }
 }
@@ -387,10 +460,13 @@ private struct PanelBackdrop: NSViewRepresentable {
 
 private final class PanelBackdropView: NSView {
     private let effect = NSVisualEffectView()
-    private var topRadius: CGFloat = 14
-    private var bottomRadius: CGFloat = 28
+    private var topRadius: CGFloat = NotchView.openTopRadius
+    private var bottomRadius: CGFloat = NotchView.openBottomRadius
     private var inset: CGFloat = 0
     private var lastSize: CGSize = .zero
+    /// Köşeleri sabit, ortası esneyen (9 dilimli) maske. Bir kez üretilir; panel büyürken her karede
+    /// yeni bir maske görüntüsü çizmek açılış animasyonunu takıltıyordu.
+    private var stretchMask: NSImage?
 
     init() {
         super.init(frame: .zero)
@@ -398,8 +474,8 @@ private final class PanelBackdropView: NSView {
         layer?.masksToBounds = false
         layer?.shadowColor = NSColor.black.cgColor
         // Hafif, kısa bir gölge: panel arka plandan ayrılsın ama etrafında hale oluşmasın.
-        layer?.shadowOpacity = 0.3
-        layer?.shadowRadius = 6
+        layer?.shadowOpacity = 0.5
+        layer?.shadowRadius = 8
         layer?.shadowOffset = CGSize(width: 0, height: -3)
 
         effect.material = .hudWindow
@@ -420,6 +496,7 @@ private final class PanelBackdropView: NSView {
         self.bottomRadius = bottomRadius
         self.inset = inset
         lastSize = .zero
+        stretchMask = nil
         needsLayout = true
     }
 
@@ -433,11 +510,30 @@ private final class PanelBackdropView: NSView {
 
         let shape = NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
         let local = shape.path(in: CGRect(origin: .zero, size: shapeRect.size)).cgPath
-        // Maske görüntüsü yukarıdan aşağı (SwiftUI ile aynı) koordinatlarda çizilir.
-        effect.maskImage = NSImage(size: shapeRect.size, flipped: true) { _ in
-            NSColor.black.setFill()
-            NSBezierPath(cgPath: local).fill()
-            return true
+        let t = topRadius, b = bottomRadius
+        let capW = t + b, capH = t + b
+        if shapeRect.width >= 2 * capW + 2, shapeRect.height >= capH + 2 {
+            // Köşeler sabit kalır, ortası esner: boyut değiştikçe yalnızca çerçeve güncellenir.
+            if stretchMask == nil {
+                let size = CGSize(width: 2 * capW + 2, height: capH + 2)
+                let path = shape.path(in: CGRect(origin: .zero, size: size)).cgPath
+                let image = NSImage(size: size, flipped: true) { _ in
+                    NSColor.black.setFill()
+                    NSBezierPath(cgPath: path).fill()
+                    return true
+                }
+                image.capInsets = NSEdgeInsets(top: t, left: capW, bottom: b, right: capW)
+                image.resizingMode = .stretch
+                stretchMask = image
+            }
+            if effect.maskImage !== stretchMask { effect.maskImage = stretchMask }
+        } else {
+            // Çok küçükken (açılışın ilk karesi) şekil doğrudan çizilir.
+            effect.maskImage = NSImage(size: shapeRect.size, flipped: true) { _ in
+                NSColor.black.setFill()
+                NSBezierPath(cgPath: local).fill()
+                return true
+            }
         }
         // Katman koordinatları aşağıdan yukarı: yolu çevirip şeklin bulunduğu yere taşı.
         var flip = CGAffineTransform(translationX: shapeRect.minX, y: shapeRect.minY + shapeRect.height).scaledBy(x: 1, y: -1)

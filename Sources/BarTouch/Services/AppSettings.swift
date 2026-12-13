@@ -1,6 +1,10 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import ApplicationServices
+import os
+import UniformTypeIdentifiers
+import UserNotifications
 
 /// Uygulama dili. "system" macOS'un tercih ettiği dili izler (Türkçe değilse İngilizce).
 enum AppLanguage: String, CaseIterable, Identifiable {
@@ -22,13 +26,18 @@ extension Notification.Name {
 
 /// Uygulamanın vurgu rengi: çentik parıltısı, damla, halkalar, göstergeler ve düğmeler.
 enum AppTheme: String, CaseIterable, Identifiable {
-    case blue, burgundy, ocean, violet, emerald, amber
+    case blue, white, ocean, violet, emerald, amber
     var id: String { rawValue }
+
+    /// Kayıtlı değeri okur. Eski "burgundy" (bordo) teması yerini beyaz temaya bıraktı.
+    init?(stored: String) {
+        self.init(rawValue: stored == "burgundy" ? "white" : stored)
+    }
 
     var title: String {
         switch self {
         case .blue: return L("Mavi", "Blue")
-        case .burgundy: return L("Bordo", "Burgundy")
+        case .white: return L("Beyaz", "White")
         case .ocean: return L("Okyanus", "Ocean")
         case .violet: return L("Mor", "Violet")
         case .emerald: return L("Zümrüt", "Emerald")
@@ -40,7 +49,8 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var deepNS: NSColor {
         switch self {
         case .blue: return NSColor(srgbRed: 0.05, green: 0.27, blue: 0.70, alpha: 1)
-        case .burgundy: return NSColor(srgbRed: 0.50, green: 0.04, blue: 0.14, alpha: 1)
+        // Dolgularda beyaz yazı okunsun diye orta gri.
+        case .white: return NSColor(srgbRed: 0.42, green: 0.42, blue: 0.44, alpha: 1)
         case .ocean: return NSColor(srgbRed: 0.05, green: 0.45, blue: 0.75, alpha: 1)
         case .violet: return NSColor(srgbRed: 0.38, green: 0.16, blue: 0.72, alpha: 1)
         case .emerald: return NSColor(srgbRed: 0.04, green: 0.45, blue: 0.30, alpha: 1)
@@ -52,7 +62,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var glowNS: NSColor {
         switch self {
         case .blue: return NSColor(srgbRed: 0.27, green: 0.58, blue: 1.00, alpha: 1)
-        case .burgundy: return NSColor(srgbRed: 0.86, green: 0.22, blue: 0.34, alpha: 1)
+        case .white: return NSColor(srgbRed: 0.96, green: 0.96, blue: 0.98, alpha: 1)
         case .ocean: return NSColor(srgbRed: 0.25, green: 0.85, blue: 1.00, alpha: 1)
         case .violet: return NSColor(srgbRed: 0.72, green: 0.48, blue: 1.00, alpha: 1)
         case .emerald: return NSColor(srgbRed: 0.25, green: 0.90, blue: 0.62, alpha: 1)
@@ -64,7 +74,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var secondNS: NSColor {
         switch self {
         case .blue: return NSColor(srgbRed: 0.40, green: 0.82, blue: 1.00, alpha: 1)
-        case .burgundy: return NSColor(srgbRed: 0.98, green: 0.42, blue: 0.40, alpha: 1)
+        case .white: return NSColor(srgbRed: 0.74, green: 0.76, blue: 0.80, alpha: 1)
         case .ocean: return NSColor(srgbRed: 0.65, green: 0.45, blue: 1.00, alpha: 1)
         case .violet: return NSColor(srgbRed: 0.95, green: 0.45, blue: 0.85, alpha: 1)
         case .emerald: return NSColor(srgbRed: 0.55, green: 0.95, blue: 0.35, alpha: 1)
@@ -96,6 +106,9 @@ func L(_ tr: String, _ en: String) -> String {
     AppSettings.currentLanguage == .tr ? tr : en
 }
 
+/// Türkçede "%42", İngilizcede "42%".
+func percentText(_ value: Int) -> String { L("%\(value)", "\(value)%") }
+
 /// Kullanıcı ayarları; hepsi UserDefaults'ta saklanır.
 @MainActor
 final class AppSettings: ObservableObject {
@@ -119,16 +132,36 @@ final class AppSettings: ObservableObject {
         var id: String { rawValue }
     }
 
-    private let defaults = UserDefaults.standard
+    /// Çentiği olmayan ekranda kapalı şeklin davranışı.
+    enum NotchlessMode: String, CaseIterable, Identifiable {
+        case always, onHover, hidden
+        var id: String { rawValue }
+    }
+
+    /// Çentiğin gösterileceği ekran(lar).
+    enum ScreenMode: String, CaseIterable, Identifiable {
+        case internalDisplay, followMouse, allDisplays
+        var id: String { rawValue }
+    }
+
+    private let defaults: UserDefaults
 
     /// `L(...)` her çizimde çağrıldığı için ana aktörden bağımsız, hızlı okunur kopya.
-    nonisolated(unsafe) static var currentLanguage: AppLanguage = {
+    nonisolated private static let currentValues = OSAllocatedUnfairLock(initialState: (
         // Varsayılan dil İngilizce; Türkçe (ya da sistem dili) ayarlardan seçilir.
-        AppLanguage(rawValue: UserDefaults.standard.string(forKey: "settings.language") ?? "")?.resolved ?? AppLanguage.en
-    }()
+        language: AppLanguage(rawValue: UserDefaults.standard.string(forKey: "settings.language") ?? "")?.resolved ?? AppLanguage.en,
+        theme: AppTheme(stored: UserDefaults.standard.string(forKey: "settings.theme") ?? "") ?? .blue
+    ))
 
-    nonisolated(unsafe) static var currentTheme: AppTheme =
-        AppTheme(rawValue: UserDefaults.standard.string(forKey: "settings.theme") ?? "") ?? .blue
+    nonisolated static var currentLanguage: AppLanguage {
+        get { currentValues.withLock { $0.language } }
+        set { currentValues.withLock { $0.language = newValue } }
+    }
+
+    nonisolated static var currentTheme: AppTheme {
+        get { currentValues.withLock { $0.theme } }
+        set { currentValues.withLock { $0.theme = newValue } }
+    }
 
     @Published var theme: AppTheme {
         didSet {
@@ -172,8 +205,53 @@ final class AppSettings: ObservableObject {
     /// Bir sonraki kısa/uzun mola otomatik başlasın mı?
     @Published var pomodoroAutoAdvance: Bool { didSet { defaults.set(pomodoroAutoAdvance, forKey: "settings.pomodoroAuto") } }
 
-    private init() {
-        let d = UserDefaults.standard
+    /// İki parmakla aşağı kaydırma ya da çift tıklama ekran görüntüsü aracını açar.
+    @Published var swipeOpensScreenshot: Bool { didSet { defaults.set(swipeOpensScreenshot, forKey: "settings.swipeScreenshot") } }
+    @Published var screenMode: ScreenMode { didSet { defaults.set(screenMode.rawValue, forKey: "settings.screenMode") } }
+    @Published var notchlessMode: NotchlessMode { didSet { defaults.set(notchlessMode.rawValue, forKey: "settings.notchless") } }
+    /// Tam ekran uygulamalarda fareyi üste götürmek paneli açmasın.
+    @Published var disabledInFullScreen: Bool { didSet { defaults.set(disabledInFullScreen, forKey: "settings.noFullScreen") } }
+    /// Zamanlayıcı bitince sistem bildirimi de gönderilsin.
+    /// ⌃⌥V ve ⌃⌥N genel kısayolları.
+    @Published var globalShortcuts: Bool {
+        didSet {
+            defaults.set(globalShortcuts, forKey: "settings.globalShortcuts")
+            if globalShortcuts { GlobalHotKeys.shared.register() } else { GlobalHotKeys.shared.unregister() }
+        }
+    }
+    /// Pano öğesine tıklayınca öndeki uygulamaya ⌘V gönderilsin (Erişilebilirlik izni gerekir).
+    @Published var clipboardPastes: Bool {
+        didSet {
+            defaults.set(clipboardPastes, forKey: "settings.clipboardPastes")
+            if clipboardPastes { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
+        }
+    }
+    @Published var timerSystemNotification: Bool {
+        didSet {
+            defaults.set(timerSystemNotification, forKey: "settings.timerNotification")
+            if timerSystemNotification, Bundle.main.bundleIdentifier != nil {
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            }
+        }
+    }
+    @Published var checksForUpdates: Bool { didSet { defaults.set(checksForUpdates, forKey: "settings.updates") } }
+    /// Pano geçmişi diske yazılsın mı?
+    @Published var clipboardSavesHistory: Bool {
+        didSet {
+            defaults.set(clipboardSavesHistory, forKey: "settings.clipboardSaves")
+            ClipboardHistory.shared.savesToDisk = clipboardSavesHistory
+        }
+    }
+    @Published var clipboardPaused: Bool { didSet { defaults.set(clipboardPaused, forKey: "settings.clipboardPaused") } }
+    /// Bu uygulamalar öndeyken kopyalananlar kaydedilmez (paket kimlikleri).
+    @Published var clipboardExcludedApps: Set<String> {
+        didSet { defaults.set(Array(clipboardExcludedApps), forKey: "settings.clipboardExcluded") }
+    }
+    private static let defaultExcludedApps = ["com.apple.keychainaccess", "com.apple.Passwords",
+                                              "com.1password.1password", "com.bitwarden.desktop"]
+
+    init(defaults d: UserDefaults = .standard) {
+        defaults = d
         language = AppLanguage(rawValue: d.string(forKey: "settings.language") ?? "") ?? .en
         theme = Self.currentTheme
         scrollAdjustsVolume = d.object(forKey: "settings.scrollVolume") as? Bool ?? true
@@ -189,19 +267,81 @@ final class AppSettings: ObservableObject {
         pomodoroBreak = d.object(forKey: "settings.pomodoroBreak") as? Int ?? 5
         pomodoroLongBreak = d.object(forKey: "settings.pomodoroLongBreak") as? Int ?? 15
         pomodoroAutoAdvance = d.object(forKey: "settings.pomodoroAuto") as? Bool ?? true
+        swipeOpensScreenshot = d.object(forKey: "settings.swipeScreenshot") as? Bool ?? true
+        screenMode = ScreenMode(rawValue: d.string(forKey: "settings.screenMode") ?? "") ?? .internalDisplay
+        notchlessMode = NotchlessMode(rawValue: d.string(forKey: "settings.notchless") ?? "") ?? .always
+        disabledInFullScreen = d.bool(forKey: "settings.noFullScreen")
+        globalShortcuts = d.object(forKey: "settings.globalShortcuts") as? Bool ?? true
+        clipboardPastes = d.bool(forKey: "settings.clipboardPastes")
+        timerSystemNotification = d.bool(forKey: "settings.timerNotification")
+        checksForUpdates = d.object(forKey: "settings.updates") as? Bool ?? true
+        clipboardSavesHistory = d.object(forKey: "settings.clipboardSaves") as? Bool ?? true
+        clipboardPaused = d.bool(forKey: "settings.clipboardPaused")
+        clipboardExcludedApps = Set(d.stringArray(forKey: "settings.clipboardExcluded") ?? Self.defaultExcludedApps)
         MotionPolicy.shared.level = motion
+    }
+
+    // MARK: - Yedekleme
+
+    struct BackupError: Error {}
+
+    /// Yalnızca `settings.` ile başlayan anahtarlar yedeklenir; pano, raf ve notlar yedeğe girmez.
+    nonisolated static func exportSettings(from defaults: UserDefaults = .standard) throws -> Data {
+        let all = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("settings.") }
+        return try JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    nonisolated static func importSettings(_ data: Data, into defaults: UserDefaults = .standard) throws {
+        guard let values = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw BackupError() }
+        for (key, value) in values where key.hasPrefix("settings.") { defaults.set(value, forKey: key) }
+    }
+
+    func exportToFile() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "BarTouch-settings.json"
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            try? Self.exportSettings().write(to: url, options: .atomic)
+        }
+    }
+
+    /// Ayarlar yazıldıktan sonra uygulama yeniden başlatılır; tüm denetimler yeni değerlerle açılır.
+    func importFromFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try Self.importSettings(Data(contentsOf: url))
+            } catch {
+                Log.system.error("Ayarlar içe aktarılamadı: \(error.localizedDescription, privacy: .public)")
+                MainActor.assumeIsolated { AppSettings.shared.lastError = L("Bu dosya BarTouch ayarları içermiyor.", "This file doesn't contain BarTouch settings.") }
+                return
+            }
+            let relaunch = Process()
+            relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+            relaunch.arguments = ["-c", "sleep 1; open \"$0\"", Bundle.main.bundlePath]
+            try? relaunch.run()
+            NSApp.terminate(nil)
+        }
     }
 
     // MARK: - Girişte başlat
 
+    /// Girişte başlatma ayarlanamazsa ayar satırının altında gösterilir.
+    @Published private(set) var lastError: String?
+
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
         set {
-            objectWillChange.send()
+            lastError = nil
             do {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
-                NSLog("BarTouch: girişte başlatma ayarlanamadı: \(error)")
+                lastError = error.localizedDescription
+                Log.system.error("Girişte başlatma ayarlanamadı: \(error.localizedDescription, privacy: .public)")
             }
         }
     }

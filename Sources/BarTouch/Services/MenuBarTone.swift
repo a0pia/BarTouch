@@ -14,7 +14,10 @@ final class MenuBarTone: ObservableObject {
     private init() {
         guard let button = probe.button else { return }
         observation = button.observe(\.effectiveAppearance, options: [.initial, .new]) { button, _ in
-            let light = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark])
+            // AppKit görünüm değişikliklerini ana iş parçacığında bildirir.
+            let light = MainActor.assumeIsolated {
+                button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark])
+            }
             DispatchQueue.main.async {
                 MenuBarTone.shared.isLight = light == .aqua || light == .vibrantLight
             }

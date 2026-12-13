@@ -66,24 +66,35 @@ struct ClockWidget: View {
 
     /// Uygulama dili 12 saat biçimi kullanıyorsa "AM"/"PM", kullanmıyorsa nil.
     private static func dayPeriod(_ date: Date) -> String? {
-        let pattern = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: appLocale) ?? ""
-        guard pattern.contains("a") else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = appLocale
-        return Calendar.current.component(.hour, from: date) < 12 ? formatter.amSymbol : formatter.pmSymbol
+        let id = appLocale.identifier
+        let symbols: (am: String, pm: String)?
+        if let cached = periodCache[id] {
+            symbols = cached
+        } else {
+            let pattern = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: appLocale) ?? ""
+            let formatter = DateFormatter()
+            formatter.locale = appLocale
+            symbols = pattern.contains("a") ? (formatter.amSymbol, formatter.pmSymbol) : nil
+            periodCache[id] = .some(symbols)
+        }
+        guard let symbols else { return nil }
+        return Calendar.current.component(.hour, from: date) < 12 ? symbols.am : symbols.pm
     }
+
+    private static var periodCache: [String: (am: String, pm: String)?] = [:]
 }
 
 // MARK: - Pil
 
 struct BatteryInfo: Equatable {
-    var level: Int = 100
+    var level: Int
     var isCharging = false
 
-    static func read() -> BatteryInfo {
+    /// Pili olmayan Mac'lerde (mini, iMac, Studio) nil.
+    static func read() -> BatteryInfo? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else {
-            return BatteryInfo()
+            return nil
         }
         for source in list {
             guard let desc = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
@@ -92,7 +103,7 @@ struct BatteryInfo: Equatable {
             let charging = (desc[kIOPSIsChargingKey] as? Bool) ?? false
             return BatteryInfo(level: current * 100 / max, isCharging: charging)
         }
-        return BatteryInfo()
+        return nil
     }
 
     var symbol: String {
@@ -112,18 +123,24 @@ struct BatteryInfo: Equatable {
     }
 }
 
-/// Pil durumunu 30 sn'de bir okuyup tüm görünümlerle paylaşır.
+/// Pil durumunu güç kaynağı değişince okuyup tüm görünümlerle paylaşır.
 @MainActor
 final class BatteryMonitor: ObservableObject {
     static let shared = BatteryMonitor()
 
     @Published private(set) var info = BatteryInfo.read()
-    private var timer: Timer?
 
     private init() {
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.info = .read() }
+        if let source = IOPSNotificationCreateRunLoopSource({ _ in
+            MainActor.assumeIsolated { BatteryMonitor.shared.update() }
+        }, nil)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         }
+    }
+
+    private func update() {
+        let new = BatteryInfo.read()
+        if new != info { info = new }
     }
 }
 
@@ -131,58 +148,62 @@ struct BatteryBadge: View {
     @ObservedObject private var battery = BatteryMonitor.shared
 
     var body: some View {
-        let info = battery.info
-        HStack(spacing: 4) {
-            Text("%\(info.level)").font(.system(size: 11, weight: .medium)).monospacedDigit()
-                .contentTransition(.numericText(value: Double(info.level)))
-            Image(systemName: info.symbol).foregroundStyle(info.tint)
-                .breathing(isActive: info.isCharging)
-        }
-        .foregroundStyle(.secondary)
-    }
-}
-
-struct BatteryWidget: View {
-    @ObservedObject private var battery = BatteryMonitor.shared
-
-    var body: some View {
-        let info = battery.info
-        WidgetCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: info.symbol)
-                    .font(.system(size: 26))
-                    .foregroundStyle(info.tint)
-                    .breathing(isActive: info.isCharging)
-                Text("%\(info.level)")
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
+        if let info = battery.info {
+            HStack(spacing: 4) {
+                Text(percentText(info.level)).font(.system(size: 11, weight: .medium)).monospacedDigit()
                     .contentTransition(.numericText(value: Double(info.level)))
-                Text(info.isCharging ? L("Şarj oluyor", "Charging") : L("Pil", "Battery"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                Image(systemName: info.symbol).foregroundStyle(info.tint)
+                    .breathing(isActive: info.isCharging)
             }
-            .animation(.liquid, value: info)
+            .foregroundStyle(.secondary)
         }
-        .frame(width: 110)
     }
 }
 
 // MARK: - Notlar
 
 struct NotesWidget: View {
-    @AppStorage("quickNotes") private var notes = ""
+    @ObservedObject private var store = NotesStore.shared
 
     var body: some View {
         WidgetCard {
             VStack(alignment: .leading, spacing: 6) {
-                Label(L("Hızlı not", "Quick note"), systemImage: "note.text")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $notes)
+                HStack(spacing: 4) {
+                    Label(L("Hızlı not", "Quick note"), systemImage: "note.text")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 2)
+                    if store.notes.count > 1 {
+                        button("chevron.left", L("Önceki not", "Previous note")) { store.select(offset: -1) }
+                        Text("\(store.index + 1)/\(store.notes.count)").font(.system(size: 10)).monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                        button("chevron.right", L("Sonraki not", "Next note")) { store.select(offset: 1) }
+                    }
+                    button("plus", L("Yeni not", "New note")) { store.add() }
+                    button("square.and.arrow.up", L("Markdown olarak kaydet", "Save as Markdown")) { store.exportCurrent() }
+                    button("trash", L("Notu sil", "Delete note")) { store.deleteCurrent() }
+                }
+                TextEditor(text: Binding(get: { store.current.text }, set: { store.update($0) }))
+                    .id(store.current.id)
                     .font(.system(size: 13))
                     .scrollContentBackground(.hidden)
                     .scrollIndicators(.never)
+                    .overlay(alignment: .topLeading) {
+                        if store.current.text.isEmpty {
+                            Text(L("Bir şeyler yazın…", "Write something…"))
+                                .font(.system(size: 13)).foregroundStyle(.tertiary)
+                                .padding(.leading, 5).allowsHitTesting(false)
+                        }
+                    }
             }
         }
+    }
+
+    private func button(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).frame(width: 18, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.bouncy).foregroundStyle(.secondary).help(help).accessibilityLabel(help)
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Panelin içinde açılan ayarlar.
 ///
@@ -17,6 +18,7 @@ struct SettingsView: View {
 struct SettingsContent: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var calendar = CalendarService.shared
+    @ObservedObject private var updates = UpdateChecker.shared
 
     var body: some View {
             VStack(alignment: .leading, spacing: 16) {
@@ -37,9 +39,51 @@ struct SettingsContent: View {
                         .opacity(settings.openMode == .click ? 0.4 : 1)
                     sliderRow(L("Kapanma gecikmesi", "Close delay"), value: $settings.closeDelay, range: 0.2...3,
                               text: String(format: "%.1f %@", settings.closeDelay, L("sn", "s")))
+                    toggleRow(L("Aşağı kaydırma / çift tıklama ekran görüntüsü açsın", "Swipe down / double-click opens Screenshot"),
+                              isOn: $settings.swipeOpensScreenshot)
+                    row(L("Çentiği göster", "Show the notch on")) {
+                        FlatSegmented(options: [(AppSettings.ScreenMode.internalDisplay, L("Dahili", "Built-in")),
+                                                (.followMouse, L("Fare", "Mouse")),
+                                                (.allDisplays, L("Hepsi", "All"))],
+                                      selection: $settings.screenMode)
+                    }
+                    row(L("Çentiksiz ekranda", "On screens without a notch")) {
+                        FlatSegmented(options: [(AppSettings.NotchlessMode.always, L("Hep göster", "Always")),
+                                                (.onHover, L("Üzerindeyken", "On hover")),
+                                                (.hidden, L("Gizle", "Hidden"))],
+                                      selection: $settings.notchlessMode)
+                    }
+                    toggleRow(L("Tam ekran uygulamalarda açılmasın", "Don't open over full-screen apps"),
+                              isOn: $settings.disabledInFullScreen)
+                    toggleRow(L("Genel kısayollar: ⌃⌥N paneli açar, ⌃⌥V panoyu açar", "Global shortcuts: ⌃⌥N toggles the panel, ⌃⌥V opens the clipboard"),
+                              isOn: $settings.globalShortcuts)
                     toggleRow(L("Girişte başlat", "Launch at login"),
                               isOn: Binding(get: { settings.launchAtLogin }, set: { settings.launchAtLogin = $0 }))
+                    if let error = settings.lastError {
+                        Text(error).font(.system(size: 10)).foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }
                 }
+
+                section(L("Yedek", "Backup"), footer: L("İçe aktarınca BarTouch yeniden başlar.", "BarTouch restarts after importing.")) {
+                    row(L("Ayarları dosyaya aktar", "Export settings to a file")) {
+                        Button(L("Dışa aktar", "Export")) { settings.exportToFile() }.buttonStyle(FlatButtonStyle())
+                    }
+                    row(L("Ayarları dosyadan al", "Import settings from a file")) {
+                        Button(L("İçe aktar", "Import")) { settings.importFromFile() }.buttonStyle(FlatButtonStyle())
+                    }
+                }
+
+                section(L("Güncellemeler", "Updates")) {
+                    toggleRow(L("Yeni sürümleri günde bir denetle", "Check for new versions daily"), isOn: $settings.checksForUpdates)
+                    if let version = updates.newVersion {
+                        row(L("Yeni sürüm var: \(version)", "New version available: \(version)")) {
+                            Button(L("İndir", "Download")) { updates.openReleasePage() }
+                                .buttonStyle(FlatButtonStyle(prominent: true))
+                        }
+                    }
+                }
+                .onAppear { updates.checkIfDue() }
 
                 section(L("Görünüm", "Appearance")) {
                     row(L("Tema", "Theme")) {
@@ -52,7 +96,7 @@ struct SettingsContent: View {
                         }
                     }
                     sliderRow(L("Panel opaklığı", "Panel opacity"), value: $settings.panelOpacity, range: 0.5...1,
-                              text: L("%\(Int((settings.panelOpacity * 100).rounded()))", "\(Int((settings.panelOpacity * 100).rounded()))%"))
+                              text: percentText(Int((settings.panelOpacity * 100).rounded())))
                     row(L("Animasyonlar", "Animations")) {
                         FlatSegmented(options: [(AppSettings.MotionLevel.full, L("Tam", "Full")),
                                                 (.reduced, L("Sade", "Reduced")),
@@ -76,12 +120,36 @@ struct SettingsContent: View {
                     .padding(.vertical, 10)
                 }
 
+                section(L("Pano", "Clipboard"),
+                        footer: L("Gizli işaretlenen öğeler diske yazılmaz; BarTouch yeniden başlayınca silinir.",
+                                  "Items marked hidden are never written to disk; they're gone after BarTouch restarts.")) {
+                    toggleRow(L("Pano geçmişini kaydet", "Save clipboard history to disk"), isOn: $settings.clipboardSavesHistory)
+                    toggleRow(L("Geçmişi duraklat", "Pause history"), isOn: $settings.clipboardPaused)
+                    toggleRow(L("Öğeye tıklayınca otomatik yapıştır (Erişilebilirlik izni)", "Paste automatically on click (needs Accessibility)"),
+                              isOn: $settings.clipboardPastes)
+                    row(L("Şu uygulamalardan kopyalananları kaydetme", "Don't record copies from")) {
+                        Button(L("Uygulama ekle", "Add app")) { addExcludedApp() }
+                            .buttonStyle(FlatButtonStyle())
+                    }
+                    ForEach(settings.clipboardExcludedApps.sorted(), id: \.self) { id in
+                        row(appName(id)) {
+                            Button(L("Kaldır", "Remove")) { settings.clipboardExcludedApps.remove(id) }
+                                .buttonStyle(FlatButtonStyle())
+                        }
+                    }
+                }
+
                 section("Pomodoro") {
                     stepperRow(L("Odak", "Focus"), value: $settings.pomodoroWork, range: 5...120, step: 5)
                     stepperRow(L("Kısa mola", "Short break"), value: $settings.pomodoroBreak, range: 1...30, step: 1)
                     stepperRow(L("Uzun mola", "Long break"), value: $settings.pomodoroLongBreak, range: 5...60, step: 5)
                     toggleRow(L("Sıradaki aşamayı otomatik başlat", "Start the next phase automatically"),
                               isOn: $settings.pomodoroAutoAdvance)
+                }
+
+                section(L("Zamanlayıcı", "Timer")) {
+                    toggleRow(L("Süre dolunca sistem bildirimi de gönder", "Also send a system notification when time's up"),
+                              isOn: $settings.timerSystemNotification)
                 }
 
                 section(L("Takvim", "Calendar")) {
@@ -115,6 +183,23 @@ struct SettingsContent: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+    }
+
+    /// Kurulu değilse paket kimliği gösterilir.
+    private func appName(_ bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
+        return FileManager.default.displayName(atPath: url.path)
+    }
+
+    private func addExcludedApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
+            MainActor.assumeIsolated { _ = AppSettings.shared.clipboardExcludedApps.insert(id) }
+        }
     }
 
     private func toggle(_ tab: NotchViewModel.Tab) {

@@ -37,6 +37,9 @@ final class CalendarService: ObservableObject {
     /// Aylık görünüm için gün başı → o günkü etkinliklerin renkleri.
     @Published private(set) var dayMarks: [Date: [Color]] = [:]
 
+    /// Her yenilemede artar; görünümler önbelleklerini buna göre tazeler.
+    @Published private(set) var revision = 0
+
     var onAlert: ((CalendarAlert) -> Void)?
 
     private let store = EKEventStore()
@@ -54,14 +57,23 @@ final class CalendarService: ObservableObject {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
             MainActor.assumeIsolated { CalendarService.shared.refresh() }
         }
+        // Gece yarısı (ay geçişi dahil) görünen ay ve "bugün" hemen güncellensin.
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                CalendarService.shared.showMonth(offset: 0)
+                CalendarService.shared.refresh()
+            }
+        }
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+        let t = Timer(timeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated {
                 let service = CalendarService.shared
                 if Date().timeIntervalSince(service.lastRefresh) > 300 { service.refresh() }
                 service.checkAlerts()
             }
         }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func requestAccess() {
@@ -70,6 +82,7 @@ final class CalendarService: ObservableObject {
                 MainActor.assumeIsolated {
                     let service = CalendarService.shared
                     service.status = EKEventStore.authorizationStatus(for: .event)
+                    Log.calendar.info("Takvim izni: \(service.status.rawValue, privacy: .public)")
                     service.refresh()
                 }
             }
@@ -102,6 +115,9 @@ final class CalendarService: ObservableObject {
             }
         let list = Array(found)
         if list != events { events = list }
+        revision += 1
+        // Başlamış etkinliklerin uyarı kaydı birikmesin.
+        alerted.formIntersection(list.filter { $0.start > now }.map(\.id))
         loadMonthMarks()
         checkAlerts()
     }
@@ -186,18 +202,27 @@ final class CalendarService: ObservableObject {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
     }
 
-    private static let meetingPattern = try? NSRegularExpression(
-        pattern: #"https?://[^\s<>"]*(zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|facetime\.apple\.com)[^\s<>"]*"#,
-        options: .caseInsensitive)
+    private static let meetingHosts = ["zoom.us", "meet.google.com", "teams.microsoft.com",
+                                       "teams.live.com", "webex.com", "facetime.apple.com"]
+    private static let urlPattern = try? NSRegularExpression(pattern: #"https://[^\s<>"]+"#, options: .caseInsensitive)
 
-    private static func joinURL(_ event: EKEvent) -> URL? {
-        for text in [event.url?.absoluteString, event.location, event.notes].compactMap({ $0 }) {
+    /// Metinlerdeki ilk gerçek toplantı bağlantısı. Alan adı `URL.host`'un sonundan doğrulanır:
+    /// `zoom.us` yalnızca sorguda ya da yolda geçen sahte bağlantılar "Katıl" düğmesine dönüşmez.
+    static func meetingURL(in texts: [String]) -> URL? {
+        for text in texts {
             let range = NSRange(text.startIndex..., in: text)
-            if let match = meetingPattern?.firstMatch(in: text, range: range),
-               let r = Range(match.range, in: text) {
-                return URL(string: String(text[r]))
+            for match in urlPattern?.matches(in: text, range: range) ?? [] {
+                guard let r = Range(match.range, in: text),
+                      let url = URL(string: String(text[r])),
+                      url.scheme?.lowercased() == "https",
+                      let host = url.host?.lowercased() else { continue }
+                if meetingHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return url }
             }
         }
         return nil
+    }
+
+    private static func joinURL(_ event: EKEvent) -> URL? {
+        meetingURL(in: [event.url?.absoluteString, event.location, event.notes].compactMap { $0 })
     }
 }

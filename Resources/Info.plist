@@ -12,11 +12,17 @@
     <key>CFBundleVersion</key><string>2</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHumanReadableCopyright</key><string>© 2026 a0pia</string>
+    <key>NSDesktopFolderUsageDescription</key><string>BarTouch shows previews of the files you put on the shelf.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>BarTouch shows previews of the files you put on the shelf.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>BarTouch shows previews of the files you put on the shelf.</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>BarTouch sends commands to Spotify and System Events to control playback and dark mode.</string>
+    <key>NSAppleEventsUsageDescription</key><string>BarTouch sends commands to Spotify, Music, System Events and Finder to control playback, dark mode and desktop icons.</string>
     <key>NSCameraUsageDescription</key><string>BarTouch shows a camera preview while the Mirror tab is open.</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
     <key>NSCalendarsUsageDescription</key><string>BarTouch shows your next event and reminds you before it starts.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>BarTouch changes the volume of each app separately in the Volume mixer tab. Audio is only adjusted and played back, never recorded or saved.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>BarTouch uses Bluetooth to list and connect your paired devices.</string>
 </dict>
 </plist>

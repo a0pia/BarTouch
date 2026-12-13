@@ -19,8 +19,39 @@ final class NotchPanel: NSPanel {
         ignoresMouseEvents = true
     }
 
-    override var canBecomeKey: Bool { true }
+    /// Panel klavyeyi yalnızca bir metin alanına tıklanınca alır; fare üzerinde bekleyip açıldığında
+    /// öndeki uygulamada yazılan tuşlar oraya gitmeye devam eder.
+    private var wantsKey = false
+
+    override var canBecomeKey: Bool { wantsKey }
     override var canBecomeMain: Bool { false }
+
+    static func isTextInput(_ view: NSView?) -> Bool {
+        sequence(first: view, next: { $0?.superview }).contains { $0 is NSText || ($0 as? NSTextField)?.isEditable == true }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, Self.isTextInput(contentView?.hitTest(event.locationInWindow)) {
+            wantsKey = true
+            makeKey()
+        }
+        super.sendEvent(event)
+    }
+
+    /// Kısayolla açılan panel klavyeyi hemen alır (Esc, ⌘1…⌘9, ok tuşları).
+    func takeKeyboard() {
+        wantsKey = true
+        makeKey()
+    }
+
+    /// Klavyeyi öndeki uygulamaya geri verir. Etkinleştirmeyen panelde bunun güvenilir yolu
+    /// pencereyi bir an kaldırıp yeniden göstermektir.
+    func releaseKeyboard() {
+        wantsKey = false
+        guard isKeyWindow else { return }
+        orderOut(nil)
+        orderFrontRegardless()
+    }
 }
 
 /// Paneldeki ilk tıklamanın da doğrudan SwiftUI'ye ulaşmasını sağlar.
@@ -38,33 +69,55 @@ final class NotchController {
     private var refreshTimer: Timer?
     private var refreshTick = 0
     private var screen: NSScreen?
-    private var spotifySub: AnyCancellable?
-    private var spotifyPoll: Timer?
+    private var mediaSub: AnyCancellable?
     private var subscriptions: Set<AnyCancellable> = []
     /// İki parmakla aşağı kaydırmada bu hareket boyunca biriken mesafe.
     private var swipeDistance: CGFloat = 0
     private var swipeFired = false
     private enum SwipeAxis { case horizontal, vertical }
     private var swipeAxis: SwipeAxis?
+    /// Kısayolla açıldıysa fare panele girene kadar kendiliğinden kapanmaz.
+    private var openedByKeyboard = false
+    /// Görünmez yoklama penceresi: tam ekran alanlarına katılmaz, dolayısıyla etkin alanda
+    /// olmaması önde tam ekran bir uygulama olduğunu gösterir (izin gerektirmez).
+    private let spaceProbe: NSWindow = {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+                         styleMask: .borderless, backing: .buffered, defer: false)
+        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        w.alphaValue = 0
+        w.ignoresMouseEvents = true
+        w.isReleasedWhenClosed = false
+        return w
+    }()
+
+    /// "Gizle" kipinde görünmeyen çentik hiçbir harekete tepki vermez.
+    private var isIdleZoneDisabled: Bool {
+        !vm.hasPhysicalNotch && AppSettings.shared.notchlessMode == .hidden
+    }
 
     /// Açık paneldeki gölge vb. için şeffaf pay.
     private let padding = CGSize(width: 40, height: 30)
 
-    init() {
+    /// Bu denetleyicinin sabit ekranı; nil ise çentikli (yoksa ana) ekran ya da fareyi izleyen ekran.
+    let displayID: CGDirectDisplayID?
+    private var screenObserver: NSObjectProtocol?
+
+    var screenFrame: NSRect { screen?.frame ?? .zero }
+
+    init(displayID: CGDirectDisplayID? = nil) {
+        self.displayID = displayID
         let root = NotchView(vm: vm,
                              onOpen: { [weak self] in self?.open() },
                              onFileDragEnter: { [weak self] in self?.openForDrop() })
         panel.contentView = NotchHostingView(rootView: root)
         reposition()
-        panel.orderFrontRegardless()
+        spaceProbe.orderFrontRegardless()
         installMonitors()
-
-        ClipboardHistory.shared.onNewItem = { [weak self] item in self?.vm.show(.clip(item)) }
         vm.requestClose = { [weak self] in self?.close() }
         startNowPlaying()
         startLiveFeatures()
 
-        NotificationCenter.default.addObserver(
+        screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main
         ) { [weak self] _ in
@@ -72,17 +125,57 @@ final class NotchController {
         }
     }
 
+    /// Bu denetleyiciyi kaldırır: panel gizlenir, izleyiciler bırakılır.
+    func teardown() {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors = []
+        refreshTimer?.invalidate()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        subscriptions = []
+        mediaSub = nil
+        panel.orderOut(nil)
+        spaceProbe.orderOut(nil)
+    }
+
+    /// Koordinatörden gelen bildirimler (pano, zamanlayıcı, takvim, ses göstergesi).
+    func show(_ peek: Peek) { vm.show(peek) }
+
     // MARK: - Konumlandırma
 
-    private func reposition() {
-        let s = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+    private func screenForPanel() -> NSScreen? {
+        if let displayID {
+            return NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID }
+        }
+        return NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    /// "Fare" kipinde: kapalıyken fare başka bir ekranın üst kısmına gelince panel oraya taşınır.
+    private func followMouseIfNeeded(_ mouse: NSPoint) {
+        guard displayID == nil, vm.state == .closed, AppSettings.shared.screenMode == .followMouse,
+              let target = NSScreen.screens.first(where: { $0.frame.contains(mouse) }),
+              target !== screen, mouse.y > target.frame.maxY - 100 else { return }
+        reposition(on: target)
+    }
+
+    /// Ekran ayarı ya da bağlı ekranlar değişince koordinatör çağırır.
+    func refreshScreen() { reposition() }
+
+    private func reposition(on forced: NSScreen? = nil) {
+        // Kapak kapanıp harici ekran çıkarken bir an hiç ekran olmayabilir.
+        guard let s = forced ?? (AppSettings.shared.screenMode == .followMouse && displayID == nil ? screen.flatMap { NSScreen.screens.contains($0) ? $0 : nil } : nil) ?? screenForPanel() else {
+            screen = nil
+            panel.orderOut(nil)
+            return
+        }
         screen = s
         vm.notchSize = Self.notchSize(of: s)
+        vm.hasPhysicalNotch = s.safeAreaInsets.top > 0
 
         let size = CGSize(width: vm.maxOpenSize.width + padding.width,
                           height: vm.maxOpenSize.height + padding.height)
         let origin = CGPoint(x: s.frame.midX - size.width / 2, y: s.frame.maxY - size.height)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
     }
 
     private static func notchSize(of s: NSScreen) -> CGSize {
@@ -117,6 +210,12 @@ final class NotchController {
                                      width: bar.width,
                                      height: bar.height + 1))
         }
+        if vm.showsMiniCounter {
+            // Çentiğin altındaki küçük sayaç (tıklanabilsin diye).
+            let height = vm.notchSize.height + vm.miniCounterHeight
+            rect = rect.union(NSRect(x: s.frame.midX - vm.miniCounterWidth / 2, y: s.frame.maxY - height,
+                                     width: vm.miniCounterWidth, height: height + 1))
+        }
         if vm.showsLiveActivity {
             let bar = vm.liveBarSize
             rect = rect.union(NSRect(x: s.frame.midX - vm.notchSize.width / 2,
@@ -129,44 +228,28 @@ final class NotchController {
 
     // MARK: - Kapalıyken çalan şarkı
 
-    /// Spotify'ın durum bildirimleri şarkı değişimlerini anında getirir; seyrek yoklama ise
-    /// Spotify kapatıldığında (bildirim gelmez) küçük göstergenin kalkmasını sağlar.
+    /// Şarkı değişimleri ve Spotify'ın açılıp kapanması bildirimlerle gelir; yoklama yoktur.
     private func startNowPlaying() {
-        let spotify = SpotifyController.shared
-        spotifySub = spotify.$track
+        let media = MediaCenter.shared
+        mediaSub = media.$track
             .removeDuplicates { $0?.name == $1?.name && $0?.isPlaying == $1?.isPlaying && $0?.artworkURL == $1?.artworkURL }
             .sink { [weak self] track in self?.vm.nowPlaying = track }
-        spotify.refresh()
-        spotifyPoll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.vm.state != .open else { return }
-                SpotifyController.shared.refresh()
-            }
-        }
+        media.refresh()
     }
 
     // MARK: - Seviye göstergesi, zamanlayıcı, takvim, ayarlar
 
     private func startLiveFeatures() {
-        // Ses / parlaklık / klavye ışığı değişince çentikte sıvı seviye çubuğu.
-        LevelMonitor.shared.onChange = { [weak self] reading in self?.vm.show(.level(reading)) }
-        LevelMonitor.shared.start()
-
         let timer = TimerController.shared
-        timer.$endsAt.combineLatest(timer.$pausedRemaining)
-            .map { $0 != nil || $1 != nil }
+        let timerRunning = timer.$endsAt.combineLatest(timer.$pausedRemaining).map { $0 != nil || $1 != nil }
+        // Geri sayım, Pomodoro ve kronometre çentiğin altındaki küçük sayaçta görünür
+        // (kameranın solundaki şerit artık kullanılmıyor).
+        let stopwatch = Stopwatch.shared
+        timerRunning.combineLatest(stopwatch.$startedAt, stopwatch.$accumulated)
+            .map { running, started, accumulated in running || started != nil || accumulated > 0 }
             .removeDuplicates()
-            .sink { [weak self] active in self?.vm.timerActive = active }
+            .sink { [weak self] active in self?.vm.miniCounterActive = active }
             .store(in: &subscriptions)
-        timer.onFinish = { [weak self] notice in self?.vm.show(.timer(notice)) }
-
-        let calendar = CalendarService.shared
-        calendar.onAlert = { [weak self] alert in
-            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-            NSSound(named: "Tink")?.play()
-            self?.vm.show(.calendar(alert))
-        }
-        calendar.start()
 
         // Sekme gizlenince seçili sekme görünür bir sekmeye geçsin.
         AppSettings.shared.$hiddenTabs
@@ -185,6 +268,45 @@ final class NotchController {
             open()
         } else if vm.tab != .shelf {
             withAnimation(.liquid) { vm.tab = .shelf }
+        }
+    }
+
+    // MARK: - Klavye
+
+    func handleHotKey(_ action: GlobalHotKeys.Action) {
+        switch action {
+        case .toggle:
+            if vm.state == .open { close() } else { openFromShortcut(tab: nil) }
+        case .clipboard:
+            if vm.state == .open, vm.tab == .clipboard { close() } else { openFromShortcut(tab: .clipboard) }
+        }
+    }
+
+    private func openFromShortcut(tab: NotchViewModel.Tab?) {
+        guard screen != nil else { return }
+        vm.showsSettings = false
+        vm.clearPeek()
+        if let tab, vm.visibleTabs.contains(tab) { vm.tab = tab }
+        open()
+        openedByKeyboard = true
+        panel.ignoresMouseEvents = false
+        panel.takeKeyboard()
+    }
+
+    /// Panel klavyedeyken: Esc kapatır, ⌘1…⌘9 ve ←/→ sekme değiştirir (metin yazarken ok tuşlarına dokunmaz).
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard vm.state == .open, event.window === panel else { return false }
+        if event.keyCode == 53 { close(); return true }
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let number = Int(event.charactersIgnoringModifiers ?? "") {
+            vm.selectTab(number: number)
+            return true
+        }
+        guard !(panel.firstResponder is NSText), event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else { return false }
+        switch event.keyCode {
+        case 123: vm.cycleTab(by: -1); return true
+        case 124: vm.cycleTab(by: 1); return true
+        default: return false
         }
     }
 
@@ -216,11 +338,16 @@ final class NotchController {
         if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             guard event.clickCount == 2 else { return event }
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.cameraRect().contains(NSEvent.mouseLocation) else { return false }
+                guard let self, AppSettings.shared.swipeOpensScreenshot, !self.isIdleZoneDisabled,
+                      self.cameraRect().contains(NSEvent.mouseLocation) else { return false }
                 self.openScreenshotTool()
                 return true
             }
             return handled ? nil : event
+        }) { monitors.append(m) }
+
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.handleKey(event) ?? false } ? nil : event
         }) { monitors.append(m) }
 
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
@@ -245,7 +372,7 @@ final class NotchController {
     /// - İki parmakla yana (sağ = artır) ya da fare tekerleği: ses.
     private func handleScroll(_ event: NSEvent) -> Bool {
         // Açık paneldeki listeler normal kaydırılsın.
-        guard vm.state != .open, activeRect().contains(NSEvent.mouseLocation) else { return false }
+        guard vm.state != .open, !isIdleZoneDisabled, activeRect().contains(NSEvent.mouseLocation) else { return false }
         let scrollVolume = AppSettings.shared.scrollAdjustsVolume
 
         // Fare tekerleği: her tık sistem tuşları gibi 1/16 adım.
@@ -266,15 +393,16 @@ final class NotchController {
         let dy = event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
         let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
         // İlk belirgin harekete göre eksen kilitlenir; çapraz hareket iki işi birden yapmasın.
-        if swipeAxis == nil, abs(dx) + abs(dy) > 2 {
+        if swipeAxis == nil, abs(dx) + abs(dy) > 6 {
             swipeAxis = abs(dx) > abs(dy) ? .horizontal : .vertical
         }
         switch swipeAxis {
         case .horizontal?:
             if scrollVolume { LevelMonitor.shared.nudgeVolume(by: Float(dx) * 0.004) }
         case .vertical?:
+            guard AppSettings.shared.swipeOpensScreenshot else { break }
             swipeDistance += dy
-            if !swipeFired, swipeDistance > 40 {
+            if !swipeFired, swipeDistance > 60 {
                 swipeFired = true
                 openScreenshotTool()
             }
@@ -299,6 +427,7 @@ final class NotchController {
 
     private func handleMouseMove() {
         let mouse = NSEvent.mouseLocation
+        followMouseIfNeeded(mouse)
         // Ucuz ön kontrol: kapalıyken fare ekranın üst kısmından uzaktaysa hesap yapma.
         if vm.state == .closed, let s = screen, mouse.y < s.frame.maxY - 140 {
             if !panel.ignoresMouseEvents { panel.ignoresMouseEvents = true }
@@ -320,6 +449,7 @@ final class NotchController {
 
         switch vm.state {
         case .closed where inside:
+            if isIdleZoneDisabled || (AppSettings.shared.disabledInFullScreen && !spaceProbe.isOnActiveSpace) { break }
             vm.state = .hovering
             // "Tıklayınca aç" kipinde çentik yalnızca hafifçe büyür; bekleyince açılmaz.
             if vm.opensOnHover {
@@ -332,7 +462,8 @@ final class NotchController {
         case .open:
             // Ayarlar açıkken fare çıkınca kapanmaz (açılır menüler panelin dışına taşabilir);
             // dışarı tıklayınca ya da dişliye yeniden basınca kapanır.
-            if inside || vm.showsSettings { cancelClose() } else { scheduleClose() }
+            if inside { openedByKeyboard = false }
+            if inside || vm.showsSettings || openedByKeyboard { cancelClose() } else { scheduleClose() }
         default:
             break
         }
@@ -351,7 +482,6 @@ final class NotchController {
         vm.clearPeek()
         vm.state = .open
         panel.ignoresMouseEvents = false
-        panel.makeKey()
 
         vm.refreshVisible()
         refreshTimer?.invalidate()
@@ -372,6 +502,8 @@ final class NotchController {
         vm.state = .closed
         vm.showsSettings = false
         panel.ignoresMouseEvents = true
+        panel.releaseKeyboard()
+        openedByKeyboard = false
         refreshTimer?.invalidate()
         refreshTimer = nil
     }

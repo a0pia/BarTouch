@@ -23,17 +23,17 @@ private struct VolumeCard: View {
                 HStack {
                     Label(L("Ses", "Volume"), systemImage: "speaker.wave.2").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                     Spacer()
-                    Text("%\(Int((audio.volume * 100).rounded()))")
+                    Text(percentText(Int((audio.volume * 100).rounded())))
                         .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                         .contentTransition(.numericText(value: Double(audio.volume)))
                         .animation(.snappy, value: audio.volume)
                 }
 
                 HStack(spacing: 6) {
-                    IconButton(symbol: speakerSymbol, size: 13) { audio.setMuted(!audio.isMuted) }
+                    IconButton(symbol: speakerSymbol, label: audio.isMuted ? L("Sesi aç", "Unmute") : L("Sessize al", "Mute"), size: 13) { audio.setMuted(!audio.isMuted) }
                         .frame(width: 30)
-                    Slider(value: Binding(get: { Double(audio.volume) }, set: { audio.setVolume(Float($0)) }), in: 0...1)
-                        .controlSize(.small)
+                    FlatSlider(value: Binding(get: { Double(audio.volume) }, set: { audio.setVolume(Float($0)) }),
+                               range: 0...1, step: 0.01, label: L("Ses", "Volume"))
                         .disabled(!audio.canSetVolume)
                 }
 
@@ -85,7 +85,7 @@ private struct OutputChip: View {
             .animation(.liquidSnappy, value: isSelected)
         }
         .buttonStyle(BouncyButtonStyle(pressedScale: 0.95))
-        .hoverLift(1.03, highlight: false)
+        .hoverLift(1.03)
         .help(device.name)
     }
 }
@@ -100,22 +100,21 @@ private struct KeyboardCard: View {
                     HStack {
                         Label(L("Klavye ışığı", "Keyboard light"), systemImage: "light.max").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                         Spacer()
-                        Text("%\(Int((keyboard.brightness * 100).rounded()))")
+                        Text(percentText(Int((keyboard.brightness * 100).rounded())))
                             .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                             .contentTransition(.numericText(value: Double(keyboard.brightness)))
                             .animation(.snappy, value: keyboard.brightness)
                     }
                     HStack(spacing: 6) {
                         Image(systemName: "light.min").font(.system(size: 11)).foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { Double(keyboard.brightness) },
-                                              set: { keyboard.setBrightness(Float($0)) }), in: 0...1)
-                            .controlSize(.small)
+                        FlatSlider(value: Binding(get: { Double(keyboard.brightness) },
+                                                  set: { keyboard.setBrightness(Float($0)) }),
+                                   range: 0...1, step: 0.01, label: L("Klavye ışığı", "Keyboard light"))
                         Image(systemName: "light.max").font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Toggle(L("Ortama göre ayarla", "Adjust automatically"), isOn: Binding(get: { keyboard.isAuto }, set: { keyboard.setAuto($0) }))
-                        .toggleStyle(.switch).controlSize(.mini)
-                        .font(.system(size: 11))
+                    LabeledToggle(L("Ortama göre ayarla", "Adjust automatically"),
+                                  isOn: Binding(get: { keyboard.isAuto }, set: { keyboard.setAuto($0) }))
                 }
             } else {
                 EmptyState(symbol: "keyboard", title: L("Klavye ışığı", "Keyboard light"), detail: L("Bu Mac'te arka ışık bulunamadı.", "No keyboard backlight found on this Mac."))

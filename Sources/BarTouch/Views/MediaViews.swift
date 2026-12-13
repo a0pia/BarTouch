@@ -3,7 +3,7 @@ import SwiftUI
 struct MediaTab: View {
     var body: some View {
         HStack(spacing: 10) {
-            SpotifyCard().staggeredAppear(0, step: 0.07, base: 0.08)
+            PlayerCardHost().staggeredAppear(0, step: 0.07, base: 0.08)
         }
     }
 }
@@ -12,6 +12,8 @@ struct MediaTab: View {
 
 struct IconButton: View {
     let symbol: String
+    /// VoiceOver'ın okuduğu ad.
+    let label: String
     var size: CGFloat = 15
     let action: () -> Void
 
@@ -26,6 +28,7 @@ struct IconButton: View {
         .buttonStyle(.bouncy)
         .hoverLift(1.15)
         .animation(.liquidSnappy, value: symbol)
+        .accessibilityLabel(label)
     }
 }
 
@@ -78,26 +81,35 @@ struct EmptyState: View {
     }
 }
 
-// MARK: - Spotify
+// MARK: - Oynatıcı
 
-private struct SpotifyCard: View {
-    @ObservedObject private var spotify = SpotifyController.shared
-    @ObservedObject private var artwork = ArtworkStore.shared
-    @AppStorage(NotchViewModel.liveActivityKey) private var showsBar = true
-    private static let spotifyGreen = Color(red: 0.12, green: 0.84, blue: 0.38)
+/// Etkin oynatıcı değişince kart onunla yeniden kurulur.
+private struct PlayerCardHost: View {
+    @ObservedObject private var media = MediaCenter.shared
 
     var body: some View {
-        let palette = artwork.palette(for: spotify.track?.artworkURL)
-        // Vurgu rengi kapaktan gelir; kapak yoksa Spotify yeşili.
-        let green = palette?.accent ?? Self.spotifyGreen
+        PlayerCard(player: media.active)
+            .id(media.current)
+    }
+}
+
+private struct PlayerCard: View {
+    @ObservedObject var player: PlayerController
+    @ObservedObject private var artwork = ArtworkStore.shared
+    @AppStorage(NotchViewModel.liveActivityKey) private var showsBar = true
+
+    var body: some View {
+        let palette = artwork.palette(for: player.track?.artworkURL)
+        // Vurgu rengi kapaktan gelir; kapak yoksa uygulamanın rengi.
+        let green = palette?.accent ?? player.tint
         WidgetCard(backdrop: palette.map { p in
-            AnyView(ArtworkBackdrop(palette: p, animating: spotify.track?.isPlaying == true)
+            AnyView(ArtworkBackdrop(palette: p, animating: player.track?.isPlaying == true)
                 .opacity(0.42)
                 .overlay(LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.45)],
                                         startPoint: .top, endPoint: .bottom))
-                .id(spotify.track?.artworkURL))
+                .id(player.track?.artworkURL))
         }) {
-            if let t = spotify.track {
+            if let t = player.track {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
                         ArtworkImage(url: t.artworkURL) {
@@ -115,14 +127,15 @@ private struct SpotifyCard: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 5) {
-                                Label("Spotify", systemImage: "music.note")
+                                Label(player.appName, systemImage: "music.note")
                                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(green)
                                 EqualizerBars(isPlaying: t.isPlaying, color: green)
                                 Spacer(minLength: 4)
                                 // Kapalı çentikteki şarkı şeridini aç/kapat.
-                                Toggle(L("Çentikte göster", "Show in notch"), isOn: $showsBar)
-                                    .toggleStyle(.switch).controlSize(.mini).tint(green)
+                                Text(L("Çentikte göster", "Show in notch"))
                                     .font(.system(size: 9)).foregroundStyle(.secondary)
+                                FlatToggle(isOn: $showsBar)
+                                    .accessibilityLabel(L("Çentikte göster", "Show in notch"))
                                     .help(L("Panel kapalıyken şarkıyı çentiğin yanında göster", "Show the current song next to the notch when the panel is closed"))
                             }
                             Text(t.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
@@ -134,11 +147,11 @@ private struct SpotifyCard: View {
                         }
                     }
 
-                    let fraction = spotify.scrubFraction ?? (t.duration > 0 ? t.position / t.duration : 0)
+                    let fraction = player.scrubFraction ?? (t.duration > 0 ? t.position / t.duration : 0)
                     VStack(spacing: 1) {
                         ProgressBar(fraction: fraction, tint: green,
-                                    onScrub: { spotify.scrubFraction = $0 },
-                                    onSeek: { spotify.seek(toFraction: $0); spotify.scrubFraction = nil })
+                                    onScrub: { player.scrubFraction = $0 },
+                                    onSeek: { player.seek(toFraction: $0); player.scrubFraction = nil })
                         HStack {
                             Text(formatTime(fraction * t.duration))
                             Spacer()
@@ -148,30 +161,29 @@ private struct SpotifyCard: View {
                     }
 
                     HStack(spacing: 2) {
-                        IconButton(symbol: "backward.fill", size: 13) { spotify.previous() }
-                        IconButton(symbol: t.isPlaying ? "pause.fill" : "play.fill", size: 18) { spotify.playPause() }
-                        IconButton(symbol: "forward.fill", size: 13) { spotify.next() }
+                        IconButton(symbol: "backward.fill", label: L("Önceki şarkı", "Previous track"), size: 13) { player.previous() }
+                        IconButton(symbol: t.isPlaying ? "pause.fill" : "play.fill", label: t.isPlaying ? L("Duraklat", "Pause") : L("Oynat", "Play"), size: 18) { player.playPause() }
+                        IconButton(symbol: "forward.fill", label: L("Sonraki şarkı", "Next track"), size: 13) { player.next() }
 
                         Image(systemName: t.volume == 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
                             .font(.system(size: 10)).foregroundStyle(.secondary)
                             .padding(.leading, 6)
-                        Slider(value: Binding(get: { Double(t.volume) }, set: { spotify.setVolume(Int($0)) }), in: 0...100)
-                            .controlSize(.mini)
-                            .tint(green)
-                            .help(L("Spotify ses seviyesi: %\(t.volume)", "Spotify volume: \(t.volume)%"))
+                        FlatSlider(value: Binding(get: { Double(t.volume) }, set: { player.setVolume(Int($0)) }),
+                                   range: 0...100, step: 1, tint: green, label: L("\(player.appName) ses seviyesi", "\(player.appName) volume"))
+                            .help(L("\(player.appName) ses seviyesi: ", "\(player.appName) volume: ") + percentText(t.volume))
                     }
                 }
                 .animation(.liquid, value: t.name)
                 .animation(.easeInOut(duration: 0.6), value: palette)
-            } else if spotify.permissionDenied {
-                EmptyState(symbol: "lock.fill", title: L("Spotify izni gerekli", "Spotify permission required"),
-                           detail: L("Sistem Ayarları › Gizlilik › Otomasyon'dan BarTouch'a Spotify izni verin.", "Allow BarTouch to control Spotify in System Settings › Privacy & Security › Automation."))
+            } else if player.permissionDenied {
+                EmptyState(symbol: "lock.fill", title: L("\(player.appName) izni gerekli", "\(player.appName) permission required"),
+                           detail: L("Sistem Ayarları › Gizlilik › Otomasyon'dan BarTouch'a \(player.appName) izni verin.", "Allow BarTouch to control \(player.appName) in System Settings › Privacy & Security › Automation."))
             } else {
                 VStack {
-                    EmptyState(symbol: "music.note", title: "Spotify",
-                               detail: spotify.isRunning ? L("Şu an bir şey çalmıyor.", "Nothing is playing right now.") : L("Spotify açık değil.", "Spotify isn't open."))
-                    if !spotify.isRunning {
-                        Button(L("Spotify'ı aç", "Open Spotify")) { spotify.launch() }
+                    EmptyState(symbol: "music.note", title: player.appName,
+                               detail: player.isRunning ? L("Şu an bir şey çalmıyor.", "Nothing is playing right now.") : L("\(player.appName) açık değil.", "\(player.appName) isn't open."))
+                    if !player.isRunning {
+                        Button(L("\(player.appName) uygulamasını aç", "Open \(player.appName)")) { player.launch() }
                             .buttonStyle(.borderedProminent).tint(green).controlSize(.small)
                     }
                 }

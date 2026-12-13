@@ -121,7 +121,7 @@ final class AudioController: ObservableObject {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func get<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+    private static func get<T: BitwiseCopyable>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
                                _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> T? {
         var addr = address(selector, scope)
         var size = UInt32(MemoryLayout<T>.size)
@@ -131,7 +131,7 @@ final class AudioController: ObservableObject {
         return ptr.pointee
     }
 
-    private static func set<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+    private static func set<T: BitwiseCopyable>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
                                _ scope: AudioObjectPropertyScope, _ value: T) {
         var addr = address(selector, scope)
         var v = value

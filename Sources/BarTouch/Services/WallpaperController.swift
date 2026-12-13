@@ -8,7 +8,7 @@ extension Notification.Name {
 
 /// Duvar kağıdının kalıcı tercihleri. Eski LiveWallpaper uygulamasının ayarları ilk açılışta devralınır.
 enum WallpaperSettings {
-    private static let defaults = UserDefaults.standard
+    nonisolated(unsafe) private static let defaults = UserDefaults.standard
 
     static var videoPath: String? {
         get { defaults.string(forKey: "wallpaper.videoPath") }
@@ -155,7 +155,7 @@ final class WallpaperController: NSObject, ObservableObject {
         generator.generateCGImageAsynchronously(for: .zero) { [weak self] image, _, _ in
             guard let image else { return }
             let size = NSSize(width: image.width, height: image.height)
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 guard self?.videoURL == url else { return }
                 self?.thumbnail = NSImage(cgImage: image, size: size)
             }

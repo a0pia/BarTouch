@@ -64,17 +64,64 @@ final class QuickSettings: ObservableObject {
         }
     }
 
+    /// Kullanıcı ayarı dışarıdan (ör. Terminal) değiştirmiş olabilir.
+    func syncDesktopIcons() {
+        desktopIconsHidden = Self.readDesktopHidden()
+    }
+
     /// Finder ayarını değiştirip Finder'ı yeniden başlatır (masaüstü simgeleri birkaç saniyede kaybolur/gelir).
+    /// Finder zorla kapatılmaz: süren bir kopyalama varsa kendi uyarısını gösterir.
     func toggleDesktopIcons() {
+        guard confirmFinderRestart() else { return }
         let hide = !desktopIconsHidden
         desktopIconsHidden = hide
         DispatchQueue.global(qos: .userInitiated).async {
             Self.run("/usr/bin/defaults", ["write", "com.apple.finder", "CreateDesktop", "-bool", hide ? "false" : "true"])
-            Self.run("/usr/bin/killall", ["Finder"])
+            AppleScript.run("tell application \"Finder\" to quit") { result in
+                switch result {
+                case .success:
+                    QuickSettings.shared.relaunchFinder(attemptsLeft: 20)
+                case .failure(let error):
+                    QuickSettings.shared.lastError = error.code == -1743
+                        ? L("Sistem Ayarları › Gizlilik › Otomasyon'dan BarTouch'a Finder izni verin.",
+                            "Allow BarTouch to control Finder in System Settings › Privacy › Automation.")
+                        : error.message
+                }
+            }
         }
     }
 
+    /// Finder'ın kapanmasını bekleyip yeniden açar; kapanmadıysa (kullanıcı vazgeçti) dokunmaz.
+    private func relaunchFinder(attemptsLeft: Int) {
+        if NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").isEmpty {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
+        } else if attemptsLeft > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                QuickSettings.shared.relaunchFinder(attemptsLeft: attemptsLeft - 1)
+            }
+        }
+    }
+
+    private func confirmFinderRestart() -> Bool {
+        let key = "quick.desktopIconsConfirmed"
+        if UserDefaults.standard.bool(forKey: key) { return true }
+        let alert = NSAlert()
+        alert.messageText = L("Finder yeniden başlatılacak", "Finder will restart")
+        alert.informativeText = L("Açık Finder pencereleri kapanacak.", "Open Finder windows will close.")
+        alert.addButton(withTitle: L("Devam", "Continue"))
+        alert.addButton(withTitle: L("Vazgeç", "Cancel"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        UserDefaults.standard.set(true, forKey: key)
+        return true
+    }
+
+    private var focusCheckedAt = Date.distantPast
+
     func checkFocusShortcut() {
+        // Bulunduysa 5 dakika yeniden sorulmaz; bulunmadıysa kullanıcı az önce oluşturmuş olabilir.
+        if focusShortcutExists == true, Date().timeIntervalSince(focusCheckedAt) < 300 { return }
+        focusCheckedAt = Date()
         DispatchQueue.global(qos: .utility).async {
             let output = Self.run("/usr/bin/shortcuts", ["list"]) ?? ""
             let exists = output.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == Self.focusShortcutName }
@@ -100,7 +147,7 @@ final class QuickSettings: ObservableObject {
         process.arguments = args
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
@@ -211,11 +258,15 @@ final class CameraMirror: ObservableObject {
                 status = .unavailable
                 return
             }
-            session.beginConfiguration()
-            session.sessionPreset = .high
-            session.addInput(input)
-            session.commitConfiguration()
             configured = true
+            let session = session
+            nonisolated(unsafe) let handedOver = input
+            queue.async {
+                session.beginConfiguration()
+                session.sessionPreset = .high
+                session.addInput(handedOver)
+                session.commitConfiguration()
+            }
         }
         status = .running
         let session = session

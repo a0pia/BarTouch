@@ -1,8 +1,15 @@
 import SwiftUI
 
 /// Takvim kartında seçili gün ve ay değişiminin yönü.
+@MainActor
 final class CalendarSelection: ObservableObject {
-    @Published var day: Date?
+    @Published var day: Date? { didSet { reload() } }
+    /// Seçili günün etkinlikleri; her çizimde EventKit'e sorulmaz.
+    @Published private(set) var dayEvents: [UpcomingEvent] = []
+
+    func reload() {
+        dayEvents = day.map { CalendarService.shared.events(on: $0) } ?? []
+    }
     var monthEdge: Edge = .trailing
 }
 
@@ -25,6 +32,7 @@ struct CalendarWidget: View {
             }
             .animation(.liquid, value: showsMonth)
             .animation(.liquid, value: selection.day)
+            .onChange(of: calendar.revision) { selection.reload() }
         }
     }
 
@@ -100,8 +108,8 @@ struct CalendarWidget: View {
                         .buttonStyle(.borderedProminent).controlSize(.small)
                 }
             }
-        } else if let day = selection.day {
-            dayList(day)
+        } else if selection.day != nil {
+            dayList(selection.dayEvents)
         } else if calendar.events.isEmpty {
             EmptyState(symbol: "calendar.badge.checkmark", title: L("Takvim boş", "All clear"),
                        detail: L("Bugün ve yarın etkinlik yok.", "Nothing today or tomorrow."))
@@ -120,9 +128,8 @@ struct CalendarWidget: View {
         }
     }
 
-    private func dayList(_ day: Date) -> some View {
-        let events = calendar.events(on: day)
-        return Group {
+    private func dayList(_ events: [UpcomingEvent]) -> some View {
+        Group {
             if events.isEmpty {
                 EmptyState(symbol: "calendar", title: L("Etkinlik yok", "No events"),
                            detail: L("Bu gün boş.", "This day is free."))
